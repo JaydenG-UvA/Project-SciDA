@@ -224,3 +224,4 @@ __marimo__/
 
 # Raw datasets: too large for Git, see data/README.md
 data/raw/
+.DS_Store
