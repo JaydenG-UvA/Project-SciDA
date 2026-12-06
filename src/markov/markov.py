@@ -5,11 +5,13 @@ Main thing this is for: RQ2, generating text at Markov order n = 1 to 4.
 mashup() is just me messing around with mixing two texts, not part of the project itself.
 """
 import argparse
+import csv
 import random
 import re
 from pathlib import Path
 
 SAMPLES_DIR = Path(__file__).parent / "samples"
+HUMAN_REVIEWS_FILE = Path(__file__).parent / ".." / ".." / "data" / "processed" / "peer_reviews_sample.csv"
 
 # Change these to change the defaults everywhere, no need to touch anything below.
 DEFAULT_ORDERS = (1, 2, 3, 4)
@@ -20,6 +22,17 @@ DEFAULT_SEED = 202627
 
 def load_text(filename):
     return (SAMPLES_DIR / filename).read_text()
+
+
+def load_human_reviews(path=HUMAN_REVIEWS_FILE):
+    """Pool every human-written review from the cleaned dataset into one training text.
+    Needs data/clean_data.py to have been run first (see data/README.md)."""
+    with open(path, newline="", encoding="utf-8") as f:
+        rows = csv.DictReader(f)
+        human_texts = [row["text"] for row in rows if row["source"] == "human"]
+    if not human_texts:
+        raise ValueError(f"no human reviews found in {path}, run data/clean_data.py first")
+    return " ".join(human_texts)
 
 
 def tokenize(text):
@@ -95,6 +108,9 @@ def parse_args():
     parser.add_argument("--seed", type=int, default=DEFAULT_SEED)
     parser.add_argument("--mashup", action="store_true",
                          help="also mix the two bundled samples (ignored if a text_file is given)")
+    parser.add_argument("--real-data", action="store_true",
+                         help="train on the cleaned human peer reviews instead of the bundled samples "
+                              "(ignored if a text_file is given; needs data/clean_data.py run first)")
     return parser.parse_args()
 
 
@@ -113,6 +129,8 @@ if __name__ == "__main__":
 
     if args.text_file:
         text = Path(args.text_file).read_text()
+    elif args.real_data:
+        text = load_human_reviews()
     else:
         text = load_text("shakespeare.txt") + " " + load_text("corporate_email.txt")
 

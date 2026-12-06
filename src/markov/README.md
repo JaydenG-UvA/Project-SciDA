@@ -13,6 +13,8 @@ python3 markov.py                          # bundled Shakespeare + corporate ema
 python3 markov.py --mashup                  # also mix the two samples together, just for fun
 python3 markov.py --orders 2,5 --length 40  # pick your own orders and passage length
 python3 markov.py path/to/real_text.txt     # train on any text file instead of the samples
+python3 markov.py --real-data                # train on the cleaned human peer reviews (needs
+                                              # data/clean_data.py run first, see data/README.md)
 ```
 
 Defaults (`n=1,2,3,4`, length 25, seed 202627) are set once at the top of the file:
@@ -54,5 +56,6 @@ version on one Alice in Wonderland chapter.
 ## Samples folder
 
 `samples/shakespeare.txt` and `samples/corporate_email.txt` are small placeholder texts for
-testing the code, not the real project data. The real pipeline needs the actual downloaded
-human peer reviews (see `data/` and `docs/project_discription.md` in the project root).
+testing the code, not the real project data. Run with `--real-data` to train on the actual
+cleaned human peer reviews instead (see `data/` and `docs/project_discription.md` in the
+project root).
