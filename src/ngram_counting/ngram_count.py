@@ -2,26 +2,49 @@
 
 '''
 
+import pickle
 import argparse
 import csv
 import random
 import re
 from pathlib import Path
 
-N_COUNT = 2
+N_COUNT = 1
+
 text_list = {
-    "test_text1.csv",
-    "test_text2.csv"
+    "./src/ngram_counting/test_text1.csv",
+    "./src/ngram_counting/test_text2.csv"
 }
 
-def test_read(filename):
-    return (Path(__file__).parent / filename).read_text()
+
+def test_read(filename, size=None):
+    """Lowercase and collapse whitespace runs, then optionally take a prefix.
+
+    Preserve a single boundary space if the input starts/ends in whitespace.
+    Try UTF-8 first, with ISO-8859-15 as the historical corpus fallback.
+    File/access errors are deliberately not swallowed.
+    """
+    path = Path(filename)
+    try:
+        text = path.read_text(encoding="utf-8")
+    except UnicodeDecodeError:
+        text = path.read_text(encoding="iso-8859-15")
+    text = re.sub(r"\s+", " ", text).lower()
+    if size is not None:
+        if not isinstance(size, int) or isinstance(size, bool) or size < 0:
+            raise ValueError("size must be a nonnegative integer or None")
+        text = text[:size]
+    return text
+
 
 '''
 Functions from our markov generator file
 '''
+
+
 def tokenize(text):
     return re.findall(r"[a-z']+", text.lower())
+
 
 def ngram_conditional_frequencies(tokens, n):
     """counts[state][next_word] = how many times next_word came right after the n-word state."""
@@ -33,9 +56,11 @@ def ngram_conditional_frequencies(tokens, n):
         row[next_word] = row.get(next_word, 0) + 1
     return counts
 
+
 '''
 imported functions end
 '''
+
 
 def create_ngram_dict(text_list):
     all_transitions = {}
@@ -45,20 +70,38 @@ def create_ngram_dict(text_list):
         tokenized = tokenize(loaded_text)
         transitions = ngram_conditional_frequencies(tokenized, N_COUNT)
 
-        if all_transitions == False:
-            all_transitions = transitions
-            continue
-        
         for state in transitions:
-            if all_transitions[state]:
-                for transition in state:
-                    if all_transitions[state][transition]:
-                        all_transitions[state][transition] += state[transition]
-                    else:
-                        all_transitions[state][transition] = state[transition]
+            if state not in all_transitions:
+                all_transitions[state] = transitions[state].copy()
             else:
-                all_transitions[state] = transitions[state]
+                for transition in transitions[state]:
+                    if transition in all_transitions[state]:
+                        all_transitions[state][transition] += transitions[state][transition]
+                    else:
+                        all_transitions[state][transition] = transitions[state][transition]
 
     return all_transitions
 
-print(create_ngram_dict(text_list))
+
+def save_dict(data):
+    with open('./src/ngram_counting/ngram_dictionaries/ngram_dict.pkl', 'wb') as fp:
+        pickle.dump(data, fp)
+
+
+def unsave_dict():
+    with open('./src/ngram_counting/ngram_dictionaries/ngram_dict.pkl', 'rb') as fp:
+        return pickle.load(fp)
+
+    return 0
+
+
+def ngram_frequency_to_percent(transition_list, state, next_word):
+    total_count = 0
+
+    for count in transition_list[state]:
+        total_count += transition_list[state][count]
+
+    if next_word in transition_list[state]:
+        return transition_list[state][next_word] / total_count
+    else:
+        return 0.0
