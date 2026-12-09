@@ -17,6 +17,9 @@ text_list = {
 }
 
 
+'''
+text read file from the assignments
+'''
 def test_read(filename, size=None):
     """Lowercase and collapse whitespace runs, then optionally take a prefix.
 
@@ -62,6 +65,10 @@ imported functions end
 '''
 
 
+'''
+Creates dictionaries for every text in text list and creates one
+ultimate dictionary with all of the transitions and counts within it.
+'''
 def create_ngram_dict(text_list):
     all_transitions = {}
 
@@ -83,11 +90,17 @@ def create_ngram_dict(text_list):
     return all_transitions
 
 
+'''
+saves the dictionary to a file
+'''
 def save_dict(data):
     with open('./src/ngram_counting/ngram_dictionaries/ngram_dict.pkl', 'wb') as fp:
         pickle.dump(data, fp)
 
 
+'''
+unsaves the dictionary from a file
+'''
 def unsave_dict():
     with open('./src/ngram_counting/ngram_dictionaries/ngram_dict.pkl', 'rb') as fp:
         return pickle.load(fp)
@@ -95,6 +108,9 @@ def unsave_dict():
     return 0
 
 
+'''
+gives the percentage chance of the next word appearing given the current state
+'''
 def ngram_frequency_to_percent(transition_list, state, next_word):
     total_count = 0
 
@@ -105,3 +121,18 @@ def ngram_frequency_to_percent(transition_list, state, next_word):
         return transition_list[state][next_word] / total_count
     else:
         return 0.0
+
+
+def score_text(text, ngram_dict):
+    total_transitions = 0
+    score = 0
+
+    for i in range(len(text) - 1):
+        score += ngram_frequency_to_percent(ngram_dict, (text[i],), (text[i+1],))
+        total_transitions += 1
+
+    return score / total_transitions
+
+
+n_dict = create_ngram_dict(text_list)
+print(score_text(tokenize(test_read('./src/ngram_counting/test_text2.csv')), n_dict))
