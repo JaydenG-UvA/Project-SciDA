@@ -10,10 +10,41 @@ import re
 from pathlib import Path
 
 N_COUNT = 1
+DATA = 3
+'''
+1 --> claude
+2 --> gemini
+3 --> gpt
+'''
 
-text_list = {
-    "./src/ngram_counting/test_text1.csv",
-    "./src/ngram_counting/test_text2.csv"
+
+data_path = ''
+
+match DATA:
+    case 1: data_path = './src/ngram_counting/ngram_dictionaries/claude_dict.pkl'
+    case 2: data_path = './src/ngram_counting/ngram_dictionaries/gemini_dict.pkl'
+    case 3: data_path = './src/ngram_counting/ngram_dictionaries/gpt_dict.pkl'
+
+
+claude_list = {
+    "./data/raw/intel_peer_review/calibration/claude/ICLR2021.calibration.claude-sonnet-3.5v2.csv",
+    "./data/raw/intel_peer_review/calibration/claude/ICLR2022.calibration.claude-sonnet-3.5v2.csv",
+    "./data/raw/intel_peer_review/calibration/claude/NeurIPS2021.calibration.claude-sonnet-3.5v2.csv",
+    "./data/raw/intel_peer_review/calibration/claude/NeurIPS2022.calibration.claude-sonnet-3.5v2.csv"
+}
+
+gemini_list = {
+    "./data/raw/intel_peer_review/calibration/gemini/ICLR2021.calibration.gemini-1.5-pro-002.csv",
+    "./data/raw/intel_peer_review/calibration/gemini/ICLR2022.calibration.gemini-1.5-pro-002.csv",
+    "./data/raw/intel_peer_review/calibration/gemini/NeurIPS2021.calibration.gemini-1.5-pro-002.csv",
+    "./data/raw/intel_peer_review/calibration/gemini/NeurIPS2022.calibration.gemini-1.5-pro-002.csv"
+}
+
+gpt_list = {
+    "./data/raw/intel_peer_review/calibration/gpt4o/ICLR2021.calibration.gpt-4o.csv",
+    "./data/raw/intel_peer_review/calibration/gpt4o/ICLR2022.calibration.gpt-4o.csv",
+    "./data/raw/intel_peer_review/calibration/gpt4o/NeurIPS2021.calibration.gpt-4o.csv",
+    "./data/raw/intel_peer_review/calibration/gpt4o/NeurIPS2022.calibration.gpt-4o.csv"
 }
 
 
@@ -94,7 +125,7 @@ def create_ngram_dict(text_list):
 saves the dictionary to a file
 '''
 def save_dict(data):
-    with open('./src/ngram_counting/ngram_dictionaries/ngram_dict.pkl', 'wb') as fp:
+    with open(data_path, 'wb') as fp:
         pickle.dump(data, fp)
 
 
@@ -102,7 +133,7 @@ def save_dict(data):
 unsaves the dictionary from a file
 '''
 def unsave_dict():
-    with open('./src/ngram_counting/ngram_dictionaries/ngram_dict.pkl', 'rb') as fp:
+    with open(data_path, 'rb') as fp:
         return pickle.load(fp)
 
     return 0
@@ -134,5 +165,4 @@ def score_text(text, ngram_dict):
     return score / total_transitions
 
 
-n_dict = create_ngram_dict(text_list)
-print(score_text(tokenize(test_read('./src/ngram_counting/test_text2.csv')), n_dict))
+save_dict(create_ngram_dict(gpt_list))
