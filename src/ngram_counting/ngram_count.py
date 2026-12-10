@@ -10,20 +10,6 @@ import re
 from pathlib import Path
 
 N_COUNT = 1
-DATA = 3
-'''
-1 --> claude
-2 --> gemini
-3 --> gpt
-'''
-
-
-data_path = ''
-
-match DATA:
-    case 1: data_path = './src/ngram_counting/ngram_dictionaries/claude_dict.pkl'
-    case 2: data_path = './src/ngram_counting/ngram_dictionaries/gemini_dict.pkl'
-    case 3: data_path = './src/ngram_counting/ngram_dictionaries/gpt_dict.pkl'
 
 
 claude_list = {
@@ -47,10 +33,24 @@ gpt_list = {
     "./data/raw/intel_peer_review/calibration/gpt4o/NeurIPS2022.calibration.gpt-4o.csv"
 }
 
+folder_test_claude_name = "../../data/raw/intel_peer_review/test/claude/"
+folder_test_claude = Path("../../data/raw/intel_peer_review/test/claude")
+filenames_test_claude = [file.name for file in folder_test_claude.iterdir()]
+
+folder_test_gemini_name = "../../data/raw/intel_peer_review/test/gemini/"
+folder_test_gemini = Path("../../data/raw/intel_peer_review/test/gemini")
+filenames_test_gemini = [file.name for file in folder_test_gemini.iterdir()]
+
+folder_test_gpt4o_name = "../../data/raw/intel_peer_review/test/gpt4o/"
+folder_test_gpt4o = Path("../../data/raw/intel_peer_review/test/gpt4o")
+filenames_test_gpt4o = [file.name for file in folder_test_gpt4o.iterdir()]
+
 
 '''
 text read file from the assignments
 '''
+
+
 def test_read(filename, size=None):
     """Lowercase and collapse whitespace runs, then optionally take a prefix.
 
@@ -100,6 +100,8 @@ imported functions end
 Creates dictionaries for every text in text list and creates one
 ultimate dictionary with all of the transitions and counts within it.
 '''
+
+
 def create_ngram_dict(text_list):
     all_transitions = {}
 
@@ -124,7 +126,9 @@ def create_ngram_dict(text_list):
 '''
 saves the dictionary to a file
 '''
-def save_dict(data):
+
+
+def save_dict(data, data_path):
     with open(data_path, 'wb') as fp:
         pickle.dump(data, fp)
 
@@ -132,7 +136,9 @@ def save_dict(data):
 '''
 unsaves the dictionary from a file
 '''
-def unsave_dict():
+
+
+def unsave_dict(data_path):
     with open(data_path, 'rb') as fp:
         return pickle.load(fp)
 
@@ -142,6 +148,8 @@ def unsave_dict():
 '''
 gives the percentage chance of the next word appearing given the current state
 '''
+
+
 def ngram_frequency_to_percent(transition_list, state, next_word):
     total_count = 0
 
@@ -165,4 +173,27 @@ def score_text(text, ngram_dict):
     return score / total_transitions
 
 
-save_dict(create_ngram_dict(gpt_list))
+def test_scores(textlist, ngram_dict, path):
+    scores = []
+
+    for text in textlist:
+        filepath = Path(path + text)
+        words = tokenize(test_read(filepath))
+        scores.append(score_text(words, ngram_dict))
+
+    return scores
+
+
+claude_scores = test_scores(filenames_test_claude,
+                            unsave_dict("../../src/ngram_counting/ngram_dictionaries/claude_dict.pkl"),
+                            folder_test_claude_name)
+gemini_scores = test_scores(filenames_test_gemini,
+                            unsave_dict("../../src/ngram_counting/ngram_dictionaries/gemini_dict.pkl"),
+                            folder_test_gemini_name)
+gpt4o_scores = test_scores(filenames_test_gpt4o,
+                            unsave_dict("../../src/ngram_counting/ngram_dictionaries/gpt4o_dict.pkl"),
+                            folder_test_gpt4o_name)
+
+print(claude_scores)
+print(gemini_scores)
+print(gpt4o_scores)
