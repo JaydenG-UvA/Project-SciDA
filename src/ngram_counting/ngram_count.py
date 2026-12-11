@@ -123,6 +123,18 @@ def create_ngram_dict(text_list):
     return all_transitions
 
 
+def dict_frequency_to_perecntage(dict_freq):
+    dict_perc = dict_freq.copy()
+    for key in dict_freq:
+        total = 0
+        for value in dict_freq[key]:
+            total += dict_freq[key][value]
+        for value in dict_freq[key]:
+            dict_perc[key][value] = dict_freq[key][value] / total
+
+    return dict_perc
+
+
 '''
 saves the dictionary to a file
 '''
@@ -150,14 +162,12 @@ gives the percentage chance of the next word appearing given the current state
 '''
 
 
-def ngram_frequency_to_percent(transition_list, state, next_word):
-    total_count = 0
-
-    for count in transition_list[state]:
-        total_count += transition_list[state][count]
-
-    if next_word in transition_list[state]:
-        return transition_list[state][next_word] / total_count
+def check_percent(transition_list, state, next_word):
+    if state in transition_list:
+        if next_word in transition_list[state]:
+            return transition_list[state][next_word]
+        else:
+            return 0.0
     else:
         return 0.0
 
@@ -167,7 +177,7 @@ def score_text(text, ngram_dict):
     score = 0
 
     for i in range(len(text) - 1):
-        score += ngram_frequency_to_percent(ngram_dict, (text[i],), (text[i+1],))
+        score += check_percent(ngram_dict, tuple(text[i:i + N_COUNT]), text[i+N_COUNT])
         total_transitions += 1
 
     return score / total_transitions
@@ -185,15 +195,19 @@ def test_scores(textlist, ngram_dict, path):
 
 
 claude_scores = test_scores(filenames_test_claude,
-                            unsave_dict("../../src/ngram_counting/ngram_dictionaries/claude_dict.pkl"),
+                            unsave_dict("../../src/ngram_counting/ngram_dictionaries/claude_dict_perc.pkl"),
                             folder_test_claude_name)
-gemini_scores = test_scores(filenames_test_gemini,
-                            unsave_dict("../../src/ngram_counting/ngram_dictionaries/gemini_dict.pkl"),
-                            folder_test_gemini_name)
-gpt4o_scores = test_scores(filenames_test_gpt4o,
-                            unsave_dict("../../src/ngram_counting/ngram_dictionaries/gpt4o_dict.pkl"),
-                            folder_test_gpt4o_name)
 
 print(claude_scores)
+
+gemini_scores = test_scores(filenames_test_gemini,
+                            unsave_dict("../../src/ngram_counting/ngram_dictionaries/gemini_dict_perc.pkl"),
+                            folder_test_gemini_name)
+
 print(gemini_scores)
-print(gpt4o_scores)
+
+gpt_scores = test_scores(filenames_test_gpt4o,
+                            unsave_dict("../../src/ngram_counting/ngram_dictionaries/gpt_dict_perc.pkl"),
+                            folder_test_gpt4o_name)
+
+print(gpt_scores)
