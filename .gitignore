@@ -225,3 +225,10 @@ __marimo__/
 # Raw datasets: too large for Git, see data/README.md
 data/raw/
 .DS_Store
+
+# Generated figures: reproduced by rerunning the scripts, not committed
+src/markov/figures/
+src/comparison/output/
+
+# Public-domain books used as Markov training text, re-downloadable from Project Gutenberg
+src/markov/samples/literature/

@@ -15,6 +15,11 @@ python3 markov.py --orders 2,5 --length 40  # pick your own orders and passage l
 python3 markov.py path/to/real_text.txt     # train on any text file instead of the samples
 python3 markov.py --real-data                # train on the cleaned human peer reviews (needs
                                               # data/clean_data.py run first, see data/README.md)
+python3 markov.py --compare-to path/to/real_text.txt          # score each generated passage
+                                                                # against a text, by cosine
+                                                                # similarity (one score per order)
+python3 markov.py --compare-to path/to/real_text.txt --compare-n 2  # compare on bigrams
+                                                                       # instead of single words
 ```
 
 Defaults (`n=1,2,3,4`, length 25, seed 202627) are set once at the top of the file:
@@ -41,6 +46,12 @@ picks it up. A flag on the command line always overrides it for that one run.
   the same text, so you can compare order 1 against order 4 directly. This is the RQ2 piece.
 - `ngram_frequencies` / `top_ngrams` — plain n-gram counts and their percentage share,
   shown next to each generated passage so you can see what the model actually learned.
+- `cosine_similarity(text_a, text_b, n)` — bag-of-n-grams cosine similarity between two
+  texts, 0 (nothing shared) to 1 (same n-gram proportions). `n=1` compares word choice only;
+  `n=2` and up also compares word order, so it drops faster as the Markov order rambles.
+- `similarity_by_order(generated_by_order, comparison_text, n)` — runs `cosine_similarity`
+  for every passage in a `generate_by_order` result against the same comparison text, so
+  similarity can be plotted against Markov order n. Used by `--compare-to` below.
 - `mashup(text_a, text_b, n, length, rng)` — trains one model on two texts pooled together.
   Not part of the project, just a test: a word common to both texts becomes a point where
   the generated text can hop from one text's style into the other's.

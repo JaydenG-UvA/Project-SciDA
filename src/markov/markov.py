@@ -3,9 +3,14 @@ ngram_conditional_frequencies / plagiarize_text, just on words instead of charac
 
 Main thing this is for: RQ2, generating text at Markov order n = 1 to 4.
 mashup() is just me messing around with mixing two texts, not part of the project itself.
+
+cosine_similarity() scores a generated passage against a comparison text (bag-of-words
+cosine similarity on word frequency vectors), so RQ2 has a number to plot against order n,
+not just text to eyeball.
 """
 import argparse
 import csv
+import math
 import random
 import re
 from pathlib import Path
@@ -98,6 +103,28 @@ def generate_by_order(text, orders=DEFAULT_ORDERS, length=60, rng=random):
     return {n: generate(ngram_conditional_frequencies(tokens, n), n, length, rng) for n in orders}
 
 
+def cosine_similarity(text_a, text_b, n=1):
+    """Bag-of-n-grams cosine similarity between two texts, 0 (nothing shared) to 1 (same
+    n-gram proportions). n=1 compares word choice; n=2+ also compares word order."""
+    counts_a = ngram_frequencies(tokenize(text_a), n)
+    counts_b = ngram_frequencies(tokenize(text_b), n)
+    shared_grams = counts_a.keys() & counts_b.keys()
+
+    dot = sum(counts_a[gram] * counts_b[gram] for gram in shared_grams)
+    norm_a = math.sqrt(sum(count ** 2 for count in counts_a.values()))
+    norm_b = math.sqrt(sum(count ** 2 for count in counts_b.values()))
+    if norm_a == 0 or norm_b == 0:
+        return 0.0
+    return dot / (norm_a * norm_b)
+
+
+def similarity_by_order(generated_by_order, comparison_text, n=1):
+    """Cosine similarity of each generated passage (one per Markov order) against the
+    same comparison text, so similarity can be plotted against order n for RQ2."""
+    return {order: cosine_similarity(passage, comparison_text, n=n)
+            for order, passage in generated_by_order.items()}
+
+
 def parse_args():
     parser = argparse.ArgumentParser(description="Word-level Markov generator, orders n=1..4 by default.")
     parser.add_argument("text_file", nargs="?", default=None,
@@ -111,6 +138,11 @@ def parse_args():
     parser.add_argument("--real-data", action="store_true",
                          help="train on the cleaned human peer reviews instead of the bundled samples "
                               "(ignored if a text_file is given; needs data/clean_data.py run first)")
+    parser.add_argument("--compare-to", default=None,
+                         help="text file to score each generated passage against "
+                              "(prints cosine similarity per order)")
+    parser.add_argument("--compare-n", type=int, default=1,
+                         help="n-gram size used for the cosine similarity (default: 1, word choice only)")
     return parser.parse_args()
 
 
@@ -136,9 +168,17 @@ if __name__ == "__main__":
 
     tokens = tokenize(text)
     by_order = generate_by_order(text, orders=orders, length=args.length, rng=rng)
+
+    comparison_text = Path(args.compare_to).read_text() if args.compare_to else None
+    similarities = (similarity_by_order(by_order, comparison_text, n=args.compare_n)
+                     if comparison_text else {})
+
     for n, passage in by_order.items():
         top = ", ".join(f'"{gram}" ({pct:.0f}%)' for gram, _, pct in top_ngrams(tokens, n, top=args.top))
         print_block(n, top, passage)
+        if comparison_text:
+            print(f"  cosine similarity to {args.compare_to} (n={args.compare_n}): {similarities[n]:.3f}")
+            print()
 
     if args.mashup and not args.text_file:
         mashed = mashup(load_text("shakespeare.txt"), load_text("corporate_email.txt"),
