@@ -94,49 +94,36 @@ def scorer_bigram(by_source):
 
 
 def scorer_ngram_counting(by_source):
-    """Teammate's n-gram transition scorer (src/ngram_counting/ngram_count.py): mean
-    transition probability across the text, using pre-built pickled dictionaries.
+    """The n-gram transition scorer (src/ngram_counting/ngram_count.py): the mean
+    transition probability across a text, read from the pre-computed `_perc`
+    dictionaries where each row already sums to 1.
 
-    Imported function-by-function rather than as a module: that file runs its whole
-    pipeline at import time (no __main__ guard) and uses paths relative to its own
-    directory, so importing it directly would execute and fail."""
+    Mirrors that file's `check_percent` and `score_text` rather than importing them,
+    because the module runs its whole pipeline at import time (no __main__ guard) using
+    paths relative to its own directory, so importing it here would execute and fail."""
     import pickle
     import re
+
+    n_count = 1  # matches ngram_count.N_COUNT
 
     def tokenize(text):
         return re.findall(r"[a-z']+", text.lower())
 
-    def ngram_conditional_frequencies(tokens, n):
-        counts = {}
-        for i in range(len(tokens) - n):
-            state = tuple(tokens[i:i + n])
-            row = counts.setdefault(state, {})
-            row[tokens[i + n]] = row.get(tokens[i + n], 0) + 1
-        return counts
-
-    def frequency_to_percent(transitions, state, next_word):
-        # Two deviations from the upstream version, both needed to get numbers out of
-        # the shipped dictionaries:
-        # 1. Upstream indexes transitions[state] directly and raises KeyError on any
-        #    state it never saw while training. Unseen states are normal on real test
-        #    text, so they score 0 here instead of crashing the comparison.
-        # 2. The pickled dictionaries store next-word keys with literal quotes around
-        #    them ("'custom'" rather than 'custom'), so the plain word is looked up in
-        #    both spellings rather than silently missing every time.
-        row = transitions.get(state)
-        if not row:
-            return 0.0
-        count = row.get(next_word, row.get(f"'{next_word}'", 0))
-        return count / sum(row.values())
+    def check_percent(transitions, state, next_word):
+        if state in transitions:
+            return transitions[state].get(next_word, 0.0)
+        return 0.0
 
     def score_text(tokens, transitions):
-        if len(tokens) < 2:
+        if len(tokens) <= n_count:
             return None
-        total = sum(frequency_to_percent(transitions, (tokens[i],), tokens[i + 1])
-                     for i in range(len(tokens) - 1))
-        return total / (len(tokens) - 1)
+        steps = len(tokens) - n_count
+        total = sum(check_percent(transitions, tuple(tokens[i:i + n_count]), tokens[i + n_count])
+                     for i in range(steps))
+        return total / steps
 
-    dict_path = REPO_ROOT / "src" / "ngram_counting" / "ngram_dictionaries" / "claude_dict.pkl"
+    dict_path = (REPO_ROOT / "src" / "ngram_counting" / "ngram_dictionaries"
+                  / "claude_dict_perc.pkl")
     with open(dict_path, "rb") as f:
         transitions = pickle.load(f)
 
