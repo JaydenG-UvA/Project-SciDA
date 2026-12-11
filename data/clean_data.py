@@ -11,7 +11,7 @@ ALWAYS_METADATA = {"", "unnamed: 0", "label", "review-id", "paperid"}  # same on
 MIN_TEXT_LENGTH = 15  # shorter average values (ids, codes, short categories) are not review text
 MIN_WORD_COUNT = 4  # an id like "human-NeurIPS2018-394-..." is one long token, not a sentence
 SEED = 202627
-SAMPLE_PER_SOURCE = 2000  # project_discription.md's own plan: "score 2,000 reviews per LLM"
+SAMPLE_PER_SOURCE = 2000  # the plan scores 2,000 reviews per LLM
 
 
 def is_number(value):

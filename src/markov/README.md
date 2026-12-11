@@ -68,5 +68,4 @@ version on one Alice in Wonderland chapter.
 
 `samples/shakespeare.txt` and `samples/corporate_email.txt` are small placeholder texts for
 testing the code, not the real project data. Run with `--real-data` to train on the actual
-cleaned human peer reviews instead (see `data/` and `docs/project_discription.md` in the
-project root).
+cleaned human peer reviews instead (see `data/`).
