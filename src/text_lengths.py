@@ -2,12 +2,12 @@
 
 Shared by the bigram detector (RQ1) and the Markov generator comparison (RQ2): both
 need the same reviews cut to the same lengths so detection rates are comparable across
-them. See docs/project_discription.md: "The text lengths we will initially test for
-are 50, 100, 200, 400, 800."
+them. The lengths are 50, 100, 200 and 400 words. 800 was dropped from the plan: almost
+no LLM review is that long.
 """
 import re
 
-TARGET_LENGTHS = (50, 100, 200, 400, 800)
+TARGET_LENGTHS = (50, 100, 200, 400)
 
 
 def tokenize(text):
