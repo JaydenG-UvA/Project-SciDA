@@ -249,9 +249,9 @@ def plot_scores_length(scores, save, model):
 
     plt.scatter(cosine_scores, text_lengths)
 
-    plt.xlabel("Cosine similarity score")
+    plt.xlabel("Similarity score")
     plt.ylabel("Text length")
-    plt.title("Cosine vs. text length of " + model)
+    plt.title("Similarity score vs. text length of " + model)
 
     output_dir = "results"
     plt.savefig(
@@ -276,10 +276,10 @@ gpt_scores = test_scores(filenames_test_gpt4o,
                             folder_test_gpt4o_name)
 '''
 
-claude_scores = test_scores_list_length(human_texts, unsave_dict("../../src/ngram_counting/ngram_dictionaries/claude_dict_perc.pkl"))
-gemini_scores = test_scores_list_length(human_texts, unsave_dict("../../src/ngram_counting/ngram_dictionaries/gemini_dict_perc.pkl"))
-gpt_scores = test_scores_list_length(human_texts, unsave_dict("../../src/ngram_counting/ngram_dictionaries/gpt_dict_perc.pkl"))
+claude_scores = test_scores_list_length(ai_texts, unsave_dict("../../src/ngram_counting/ngram_dictionaries/claude_dict_perc.pkl"))
+gemini_scores = test_scores_list_length(ai_texts, unsave_dict("../../src/ngram_counting/ngram_dictionaries/gemini_dict_perc.pkl"))
+gpt_scores = test_scores_list_length(ai_texts, unsave_dict("../../src/ngram_counting/ngram_dictionaries/gpt_dict_perc.pkl"))
 
-plot_scores_length(claude_scores, "Plot_scores_N1_Claude_human_vs_length", "Claude dict on human text")
-plot_scores_length(gemini_scores, "Plot_scores_N1_Gemini_human_vs_length", "Gemini dict on human text")
-plot_scores_length(gpt_scores, "Plot_scores_N1_Gpt_human_vs_length", "Gpt dict on human text")
+plot_scores_length(claude_scores, "Plot_scores_N1_Claude_ai_vs_length", "Claude dict on ai text")
+plot_scores_length(gemini_scores, "Plot_scores_N1_Gemini_ai_vs_length", "Gemini dict on ai text")
+plot_scores_length(gpt_scores, "Plot_scores_N1_Gpt_ai_vs_length", "Gpt dict on ai text")
