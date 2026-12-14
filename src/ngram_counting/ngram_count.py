@@ -214,9 +214,19 @@ def test_scores_list(textlist, ngram_dict):
     return scores
 
 
+def test_scores_list_length(textlist, ngram_dict):
+    scores = []
+
+    for text in textlist:
+        words = tokenize(text)
+        scores.append((score_text(words, ngram_dict), len(words)))
+
+    return scores
+
+
 def plot_scores(scores, save, model):
     plt.hist(scores, bins=20, alpha=0.5,
-             label= model, edgecolor="black")
+             label=model, edgecolor="black")
 
     plt.xlabel("AI probability score")
     plt.ylabel("Frequency")
@@ -232,6 +242,26 @@ def plot_scores(scores, save, model):
     )
     plt.close()
 
+
+def plot_scores_length(scores, save, model):
+    cosine_scores = [x[0] for x in scores]
+    text_lengths = [x[1] for x in scores]
+
+    plt.scatter(cosine_scores, text_lengths)
+
+    plt.xlabel("Cosine similarity score")
+    plt.ylabel("Text length")
+    plt.title("Cosine vs. text length of " + model)
+
+    output_dir = "results"
+    plt.savefig(
+        output_dir + "/" + save + ".png",
+        dpi=300,
+        bbox_inches="tight"
+       )
+    plt.close()
+
+
 '''
 claude_scores = test_scores(filenames_test_claude,
                             unsave_dict("../../src/ngram_counting/ngram_dictionaries/claude_dict_perc.pkl"),
@@ -246,10 +276,10 @@ gpt_scores = test_scores(filenames_test_gpt4o,
                             folder_test_gpt4o_name)
 '''
 
-claude_scores = test_scores_list(ai_texts, unsave_dict("../../src/ngram_counting/ngram_dictionaries/claude_dict_perc.pkl"))
-gemini_scores = test_scores_list(ai_texts, unsave_dict("../../src/ngram_counting/ngram_dictionaries/gemini_dict_perc.pkl"))
-gpt_scores = test_scores_list(ai_texts, unsave_dict("../../src/ngram_counting/ngram_dictionaries/gpt_dict_perc.pkl"))
+claude_scores = test_scores_list_length(human_texts, unsave_dict("../../src/ngram_counting/ngram_dictionaries/claude_dict_perc.pkl"))
+gemini_scores = test_scores_list_length(human_texts, unsave_dict("../../src/ngram_counting/ngram_dictionaries/gemini_dict_perc.pkl"))
+gpt_scores = test_scores_list_length(human_texts, unsave_dict("../../src/ngram_counting/ngram_dictionaries/gpt_dict_perc.pkl"))
 
-plot_scores(claude_scores, "Plot_scores_N1_Claude_ai", "Claude")
-plot_scores(gemini_scores, "Plot_scores_N1_Gemini_ai", "Gemini")
-plot_scores(gpt_scores, "Plot_scores_N1_Gpt_ai", "Gpt")
+plot_scores_length(claude_scores, "Plot_scores_N1_Claude_human_vs_length", "Claude dict on human text")
+plot_scores_length(gemini_scores, "Plot_scores_N1_Gemini_human_vs_length", "Gemini dict on human text")
+plot_scores_length(gpt_scores, "Plot_scores_N1_Gpt_human_vs_length", "Gpt dict on human text")
