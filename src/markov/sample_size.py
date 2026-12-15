@@ -39,9 +39,8 @@ DEFAULT_PERMUTATIONS = 500  # permutations inside each simulated experiment
 DEFAULT_TARGET_POWER = 0.80
 CANDIDATE_SIZES = (100, 200, 300, 500, 750, 1000, 1500, 2000, 3000, 5000)
 
-# Grid baseline: the rate at the lowest order, held fixed while the gap varies. 10% is
-# a design choice, twice the project's fixed 5% false-positive rate, i.e. the weakest
-# case where the detector beats its own error floor.
+# The rate at the lowest order, held fixed while the gap varies. 10% is twice the
+# project's 5% false-positive rate: the weakest case worth sizing for.
 GRID_BASELINE_RATE = 0.10
 GRID_GAPS = (0.01, 0.02, 0.03, 0.05, 0.075)   # absolute drop from the baseline rate
 GRID_SIZES = (100, 200, 300, 500, 1000, 2000)
@@ -60,8 +59,8 @@ def estimate_power(rate_low, rate_high, n, rng, trials=DEFAULT_TRIALS,
                     n_perm=DEFAULT_PERMUTATIONS, alpha=ALPHA, report=lambda msg: None):
     """Share of simulated experiments where the test comes back significant.
 
-    rate_low is the rate at the lowest Markov order, rate_high at the highest. H1
-    expects rate_low > rate_high, so only a gap in that direction counts as detected."""
+    H1 expects rate_low > rate_high, so only a gap in that direction counts.
+    """
     detected = 0
     for trial in range(trials):
         flags_low = simulate_flags(rate_low, n, rng)
@@ -88,7 +87,7 @@ def find_needed_size(rate_low, rate_high, rng, target_power=DEFAULT_TARGET_POWER
 
 
 # ============================================================================
-# Plot
+# Power grid and results CSV
 # ============================================================================
 
 def format_duration(seconds):
@@ -103,11 +102,10 @@ def format_duration(seconds):
 
 def power_grid(baseline_rate, gaps, sizes, rng, trials=DEFAULT_TRIALS,
                 n_perm=DEFAULT_PERMUTATIONS, report=print):
-    """{(gap, size): power} over every combination, so the conclusion does not rest on
-    one guessed effect size.
+    """{(gap, size): power} over every combination of gap and size.
 
-    The ETA is a flat average of the cells done so far. Larger sizes cost more, so it
-    drifts within a row and corrects at each row boundary."""
+    The ETA averages the cells done so far, so it drifts within a row.
+    """
     grid = {}
     total_cells = len(gaps) * len(sizes)
     done = 0
@@ -132,10 +130,7 @@ def power_grid(baseline_rate, gaps, sizes, rng, trials=DEFAULT_TRIALS,
 
 def save_grid(grid, baseline_rate, seed, trials, n_perm=DEFAULT_PERMUTATIONS,
                grid_path=GRID_FILE):
-    """Append a grid run to the CSV, one row per (gap, size) pair.
-
-    Each row carries the settings that produced it, since a power number means nothing
-    without the assumptions behind it. Appends, so earlier runs stay on record."""
+    """Append a grid run to the CSV, one row per (gap, size) pair, settings included."""
     run_timestamp = datetime.now(timezone.utc).isoformat()
     is_new_file = not grid_path.exists()
     with open(grid_path, "a", newline="", encoding="utf-8") as f:
@@ -187,6 +182,10 @@ def smallest_detectable_gap(grid, size, target_power):
                  if n == size and power >= target_power]
     return min(reaching) if reaching else None
 
+
+# ============================================================================
+# Plot
+# ============================================================================
 
 def plot_power_grid(grid, baseline_rate, target_power, out_path):
     """Heatmap of power over effect size x sample size, each cell labelled. Answers
@@ -336,8 +335,7 @@ def run_grid(args, rng):
 
 
 def main():
-    # Progress lines are the point of a long run, so they must appear as they happen
-    # rather than sitting in a block buffer until the end.
+    # unbuffered, so progress lines appear as they happen on a long run
     sys.stdout.reconfigure(line_buffering=True)
     args = parse_args()
     rng = random.Random(args.seed)

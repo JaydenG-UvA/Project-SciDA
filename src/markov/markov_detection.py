@@ -1,16 +1,21 @@
 """Scores Markov-generated text with the bigram detector (bigram_score.py) and reports
 the detection rate per Markov order n.
 
-Trains the bigram detector on human reviews from the "test" split, and sets the 5%
-false-positive threshold on human reviews from the "calibration" split, a set the
-detector did not train on. Trains one word-Markov generator per order n on the same
-human text, generates several passages per order, and scores each with the same bigram
-model. Detection rate per order is the share of generated passages flagged as non-human.
+Default setup (heldout): three groups of human reviews that never overlap, divided as
+in notebooks/detection_results.ipynb. The detector counts bigrams on the calibration
+split, the 5% false-positive threshold is set on humans of half the test papers, and
+one word-Markov generator per order is trained on the other half. Thresholds are set
+per text length. Detection rate per order is the share of generated passages flagged
+as non-human.
+
+--setup same-text is the first design, where the detector and the generator both read
+the test-split humans. Kept so the first figure stays reproducible.
 
 Run:
-    python3 src/markov/markov_detection.py            interactive: asks reproducible run or train
-    python3 src/markov/markov_detection.py --train     new random seed, no prompt
-    python3 src/markov/markov_detection.py --seed 42    a specific seed, no prompt
+    python3 src/markov/markov_detection.py                      interactive: reproducible run or train
+    python3 src/markov/markov_detection.py --seed 202627        a specific seed, no prompt
+    python3 src/markov/markov_detection.py --setup same-text    the first design
+    python3 src/markov/markov_detection.py --train              new random seed, no prompt
 """
 import argparse
 import csv
@@ -25,7 +30,8 @@ sys.path.insert(0, str(Path(__file__).parent.parent))  # for bigram_score.py, sr
 
 from bigram_score import bigram_score, count_bigrams  # noqa: E402
 from markov import ngram_conditional_frequencies, generate, tokenize  # noqa: E402
-from evaluation import detection_rates, score_reviews, scores_of, threshold as score_threshold  # noqa: E402
+from evaluation import (detection_rates, interval, score_reviews, scores_of,  # noqa: E402
+                        threshold as score_threshold)
 from reviews import AFTER_CHATGPT, load_reviews as load_raw_reviews, split_papers  # noqa: E402
 from text_lengths import TARGET_LENGTHS  # noqa: E402
 
@@ -61,6 +67,8 @@ def note(text):
 DATA_FILE = Path(__file__).parent / ".." / ".." / "data" / "processed" / "peer_reviews_sample.csv"
 FIGURES_DIR = Path(__file__).resolve().parent.parent.parent / "figures"
 FIGURES_DIR.mkdir(exist_ok=True)
+DEV_FIGURES_DIR = Path(__file__).parent / "figures"   # run logs and diagnostics
+DEV_FIGURES_DIR.mkdir(exist_ok=True)
 RESULTS_DIR = Path(__file__).parent / "results"
 RESULTS_DIR.mkdir(exist_ok=True)
 HISTORY_FILE = RESULTS_DIR / "markov_detection_history.csv"
@@ -111,19 +119,20 @@ SETUP_LABEL = {"heldout": "heldout", "same-text": "same_text"}  # as written to 
 
 LLMS = ("gpt4o", "claude", "gemini")
 LLM_NAMES = {"gpt4o": "GPT-4o", "claude": "Claude Sonnet 3.5", "gemini": "Gemini 1.5 Pro"}
-LLM_COLORS = {"gpt4o": "tab:purple", "claude": "tab:brown", "gemini": "tab:green"}
+LLM_LABELS = {"gpt4o": "GPT-4o", "claude": "Claude\nSonnet 3.5", "gemini": "Gemini\n1.5 Pro"}
+MARKOV_COLOR = "#2A7F8C"
+LLM_COLOR = "#23344D"
 PLACE = "random"  # a stretch from a random place, the notebook's main result
 
 
 # ============================================================================
-# Held-out groups (same division as notebooks/detection_results.ipynb)
+# Review groups, per-length thresholds, and the scores they produce
 # ============================================================================
 
 def build_heldout_groups():
     """Model, threshold and check groups, divided as in detection_results.ipynb.
 
-    The three never overlap, so nothing is tested on text it was built from. Post
-    ChatGPT conferences are dropped: a "human" review from those may be LLM written.
+    The three never overlap. Post-ChatGPT conferences are dropped.
     """
     model_reviews = [r for r in load_raw_reviews("calibration") if r["source"] == "human"]
     model = count_bigrams([r["text"] for r in model_reviews])
@@ -137,11 +146,9 @@ def build_heldout_groups():
 
 
 def thresholds_per_length(threshold_scored, lengths=TARGET_LENGTHS):
-    """{length: score below which a text counts as flagged}, one per length.
+    """{length: score below which a text counts as flagged}.
 
-    Separate per length because a short stretch averages fewer word pairs and so
-    scatters more widely: one threshold would allow far more than 5 percent false
-    alarms at 50 words and far fewer at 400.
+    One per length: shorter stretches average fewer word pairs and scatter more.
     """
     limits = {}
     for length in lengths:
@@ -151,10 +158,9 @@ def thresholds_per_length(threshold_scored, lengths=TARGET_LENGTHS):
 
 
 def markov_scores_by_length(model, training_text, lengths, rng, report=lambda msg: None):
-    """{(order, length): [score, ...]} for passages generated to exactly `length` words.
+    """{(order, length): [score, ...]} for passages of exactly `length` words.
 
-    Generated once and reused for every table and figure below, so the rate quoted at
-    one length is always the same number rather than a fresh sample of it.
+    Generated once and reused by every table and figure below.
     """
     scores = {}
     for order in ORDERS:
@@ -234,10 +240,8 @@ def score_stats_by_order(scores, threshold):
 # ============================================================================
 
 def bootstrap_ci(flags, rng, n_boot=N_BOOTSTRAP, confidence=0.95):
-    """95% confidence interval on the detection rate, by resampling the flagged/not-flagged
-    passages with replacement. Answers "how much would this rate wobble on another sample
-    of the same size", the same logic as the course's null-model shuffle test applied to
-    a rate instead of a similarity score."""
+    """95% confidence interval on the detection rate, by resampling the flags
+    with replacement."""
     n = len(flags)
     resampled_rates = []
     for _ in range(n_boot):
@@ -251,14 +255,11 @@ def bootstrap_ci(flags, rng, n_boot=N_BOOTSTRAP, confidence=0.95):
 
 
 def permutation_test_rate_drop(flags_low_order, flags_high_order, rng, n_perm=N_PERMUTATIONS):
-    """One-sided permutation test for H1: is the detection rate at the lowest order
-    genuinely higher than at the highest order, more than chance relabelling would produce?
+    """One-sided permutation test for H1: lowest order flagged more often than highest.
 
-    Pools both orders' flags, repeatedly reassigns them at random into two groups of the
-    same sizes, and counts how often a random split produces a rate gap at least as large
-    as the one actually observed. Same idea as the course's shuffle-and-compare null model
-    (Week 4, "is this similarity high? compare it with chance"), applied to a rate gap
-    instead of a cosine similarity."""
+    Pools both orders' flags, reshuffles them into two groups of the same sizes, and
+    counts how often a random split gives a gap at least as large as the observed one.
+    """
     n_low, n_high = len(flags_low_order), len(flags_high_order)
     observed_gap = (sum(flags_low_order) / n_low) - (sum(flags_high_order) / n_high)
     pooled = flags_low_order + flags_high_order
@@ -288,10 +289,11 @@ def check_h1(rates):
 # ============================================================================
 
 def quarantine_if_schema_changed(history_path, expected_fields, report=print):
-    """If the file exists but its header doesn't match the current column set (because
-    the script added or renamed a column since it was written), rename it aside with a
-    timestamp instead of letting a mismatched append fail or silently losing old rows.
-    Old runs stay on disk, just under a new filename, picked up again by hand if needed."""
+    """Rename the history file aside if its header no longer matches HISTORY_FIELDS.
+
+    Keeps old rows on disk under a timestamped name instead of appending into a
+    mismatched schema.
+    """
     if not history_path.exists():
         return
     with open(history_path, newline="", encoding="utf-8") as f:
@@ -336,10 +338,7 @@ def last_run_fingerprint(history_path):
 
 def log_run(run_timestamp, seed, setup, rates, stats, threshold, cis, permutation_result,
             history_path=HISTORY_FILE, report=print):
-    """Append one row per order for this run to the history CSV, unless this run's
-    numbers are an exact repeat of the last logged run (same seed, same result) - that
-    happens with --seed or the fixed-seed default, and a repeat carries no new
-    information, so it is reported but not written as a duplicate row."""
+    """Append one row per order, unless this run repeats the last logged one exactly."""
     quarantine_if_schema_changed(history_path, HISTORY_FIELDS)
     if row_fingerprint(seed, rates, stats, threshold) == last_run_fingerprint(history_path):
         report(note("note: identical to the last logged run (same seed, same result) - "
@@ -402,7 +401,7 @@ def plot_history(history_rows, out_path, setup=None):
     run number on the x-axis, so progress across repeated train-and-test runs is visible."""
     import matplotlib.pyplot as plt
 
-    # one setup per figure: a line across two setups would compare different experiments
+    # one setup per figure
     if setup is not None:
         history_rows = [row for row in history_rows if row.get("setup") == setup]
     if not history_rows:
@@ -435,57 +434,128 @@ def plot_history(history_rows, out_path, setup=None):
     plt.close(fig)
 
 
-def plot_detection_by_order(rates, cis, out_path, title, note, references=None, y_top=10):
-    """Detection rate per order, as percentages on a y-axis zoomed to 0 to 10 percent.
+def plot_detection_by_order(rates, cis, out_path, title, note, references=None):
+    """Bar chart of detection rate per Markov order, then per LLM.
 
-    Zoomed because every rate measured so far is under 3 percent: on a 0 to 100 axis
-    the points sit on the axis line and nothing can be read off them. Title and
-    out_path are arguments so one training condition per file can share this code.
-    references is {label: (rate, colour)} drawn as dotted horizontal lines, for comparing
-    the generators against real LLMs. y_top of None lets the axis fit the data instead.
+    references is {label: (rate, (ci_low, ci_high))}, empty for Markov-only.
     """
     import matplotlib.pyplot as plt
 
-    orders = sorted(rates)
-    values = [100 * rates[n] for n in orders]
+    labels, values, lows, highs, colors = [], [], [], [], []
 
-    # errorbar wants distances from the point, not the interval edges themselves
-    lower = [values[i] - 100 * cis[n][0] for i, n in enumerate(orders)]
-    upper = [100 * cis[n][1] - values[i] for i, n in enumerate(orders)]
+    for order in sorted(rates):
+        low, high = cis[order]
+        labels.append(f"Markov\nn={order}")
+        values.append(100 * rates[order])
+        lows.append(100 * (rates[order] - low))
+        highs.append(100 * (high - rates[order]))
+        colors.append(MARKOV_COLOR)
 
-    fig, ax = plt.subplots(figsize=(10.5, 5))
-    ax.errorbar(orders, values, yerr=[lower, upper], fmt="o-", capsize=5,
-                label="detection rate with 95% bootstrap CI")
+    for label, (rate, (low, high)) in sorted((references or {}).items(), key=lambda kv: kv[1][0]):
+        labels.append(label)
+        values.append(100 * rate)
+        lows.append(100 * (rate - low))
+        highs.append(100 * (high - rate))
+        colors.append(LLM_COLOR)
 
-    # offset by the bar length so the label clears the whisker, not the point
-    for order, value, up in zip(orders, values, upper):
-        ax.annotate(f"{value:.1f}%", xy=(order, value + up), xytext=(0, 9),
-                    textcoords="offset points", ha="center", fontsize=10)
+    fig, ax = plt.subplots(figsize=(8, 3.8))
+    positions = range(len(values))
+    ax.bar(positions, values, color=colors, width=0.62,
+           yerr=[lows, highs], capsize=4, error_kw={"ecolor": "#444444", "elinewidth": 1.2})
 
-    ax.axhline(100 * FALSE_POSITIVE_RATE, linestyle="--", color="tab:red",
-               label=f"{FALSE_POSITIVE_RATE:.0%} of humans falsely flagged (threshold)")
-    ax.set_xlabel("Markov order n")
+    for x, value, high in zip(positions, values, highs):
+        ax.annotate(f"{value:.1f}%", xy=(x, value + high), xytext=(0, 6),
+                    textcoords="offset points", ha="center", fontsize=10, fontweight="bold")
+
+    ax.axhline(FALSE_POSITIVE_RATE * 100, linestyle="--", linewidth=1.3, color="tab:red")
+    ax.text(0.01, 0.97, f"red line: {FALSE_POSITIVE_RATE:.0%} of humans wrongly flagged",
+            transform=ax.transAxes, ha="left", va="top", fontsize=9, color="tab:red")
+
+    ax.set_xticks(list(positions))
+    ax.set_xticklabels(labels, fontsize=9)
     ax.set_ylabel("detection rate (%)")
-    ax.set_title(title)
-    ax.set_xticks(orders)
-    for label, (rate, color) in sorted((references or {}).items(), key=lambda kv: -kv[1][0]):
-        ax.axhline(100 * rate, linestyle=":", linewidth=1.6, color=color,
-                   label=f"{label} ({100 * rate:.1f}%)")
+    ax.set_title(title, fontsize=11)
+    ax.set_ylim(0, max(v + h for v, h in zip(values, highs)) * 1.35)
+    ax.grid(axis="y", alpha=0.25, linewidth=0.8)
+    ax.set_axisbelow(True)
+    for side in ("top", "right"):
+        ax.spines[side].set_visible(False)
 
-    if y_top is None:
-        ax.set_ylim(bottom=0)
-    else:
-        ax.set_ylim(0, y_top)
-    ax.grid(axis="y", alpha=0.3)
-    ax.legend(loc="upper left", bbox_to_anchor=(1.02, 1), borderaxespad=0, fontsize=9,
-              frameon=False)
+    fig.text(0.5, 0.015, note, ha="center", fontsize=8.5, color="dimgray")
+    fig.tight_layout(rect=(0, 0.05, 1, 1))
+    fig.savefig(out_path, dpi=150)
+    plt.close(fig)
 
-    # conditions printed on the figure so it can be read without the console output
-    fig.text(0.5, 0.015, note, ha="center", fontsize=9, color="dimgray")
 
-    fig.tight_layout(rect=(0, 0.04, 1, 1))
-    fig.subplots_adjust(right=0.68)
-    fig.savefig(out_path)
+def plot_score_distributions(markov_scores, human_scores, threshold, out_path):
+    """Score histograms per order: human reviews behind, Markov passages in front."""
+    import matplotlib.pyplot as plt
+    import numpy as np
+
+    orders = sorted(markov_scores)
+    everything = list(human_scores) + [s for order in orders for s in markov_scores[order]]
+    bins = np.linspace(min(everything), max(everything), 50)
+
+    fig, axes = plt.subplots(1, len(orders), figsize=(13, 3.4), sharey=True, sharex=True)
+    for ax, order in zip(axes, orders):
+        ax.hist(human_scores, bins=bins, density=True, alpha=0.6, color="#9aa3ad",
+                label="human reviews")
+        ax.hist(markov_scores[order], bins=bins, density=True, alpha=0.6, color=MARKOV_COLOR,
+                label="Markov texts")
+        ax.axvline(threshold, linestyle="--", linewidth=1.3, color="tab:red")
+        ax.set_title(f"Markov n={order}", fontsize=10)
+        ax.set_xlabel("bigram score")
+        ax.grid(axis="y", alpha=0.25, linewidth=0.8)
+        ax.set_axisbelow(True)
+        for side in ("top", "right"):
+            ax.spines[side].set_visible(False)
+
+    axes[0].set_ylabel("density")
+    axes[0].legend(frameon=False, fontsize=8, loc="upper left")
+    fig.suptitle("Markov texts score like humans: almost none fall left of the threshold",
+                 fontsize=11)
+    fig.tight_layout(rect=(0, 0, 1, 0.94))
+    fig.savefig(out_path, dpi=150)
+    plt.close(fig)
+
+
+def plot_length_sweep(sweep, out_path, title):
+    """Detection rate against text length, one line per Markov order, CI as a band."""
+    import matplotlib.pyplot as plt
+
+    orders = sorted({order for order, _ in sweep})
+    lengths = sorted({length for _, length in sweep})
+    shades = ["#9ed3db", "#6bb3bf", "#3d93a2", MARKOV_COLOR]
+
+    fig, ax = plt.subplots(figsize=(8, 4))
+    positions = range(len(lengths))  # even spacing, not 50 to 400 to scale
+    for i, order in enumerate(orders):
+        values = [100 * sweep[order, length][0] for length in lengths]
+        lows = [100 * sweep[order, length][1][0] for length in lengths]
+        highs = [100 * sweep[order, length][1][1] for length in lengths]
+        color = shades[i % len(shades)]
+        ax.plot(positions, values, marker="o", color=color, linewidth=2, label=f"n={order}")
+        ax.fill_between(positions, lows, highs, color=color, alpha=0.13, linewidth=0)
+
+    ax.axhline(FALSE_POSITIVE_RATE * 100, linestyle="--", linewidth=1.3, color="tab:red")
+    ax.text(0, FALSE_POSITIVE_RATE * 100 + 0.2,
+            f"{FALSE_POSITIVE_RATE:.0%} of humans wrongly flagged",
+            fontsize=9, color="tab:red", va="bottom")
+
+    ax.set_xlabel("text length (words)")
+    ax.set_ylabel("detection rate (%)")
+    ax.set_title(title, fontsize=11)
+    ax.set_xticks(list(positions))
+    ax.set_xticklabels(lengths)
+    ax.set_ylim(0, 10)
+    ax.grid(axis="y", alpha=0.25, linewidth=0.8)
+    ax.set_axisbelow(True)
+    for side in ("top", "right"):
+        ax.spines[side].set_visible(False)
+    ax.legend(frameon=False, title="Markov order", fontsize=9, title_fontsize=9)
+
+    fig.tight_layout()
+    fig.savefig(out_path, dpi=150)
     plt.close(fig)
 
 
@@ -534,13 +604,10 @@ def new_random_seed():
 
 
 def resolve_seed(args):
-    """--seed always wins (not a train run: no loop offered afterwards). --train always
-    picks a fresh random seed (a train run: loop offered). With neither flag and a real
-    terminal attached, ask; with neither flag and no terminal (e.g. piped output, a CI
-    run), fall back to the bundled fixed seed rather than block.
+    """Pick the seed: --seed wins, then --train, then ask, then the bundled default.
 
-    Returns (seed, seed_note, is_train): is_train marks a run that came from --train or
-    choosing 't' at the prompt, the only case where "keep training?" gets offered after."""
+    Returns (seed, seed_note, is_train). is_train marks the runs offered a repeat loop.
+    """
     if args.seed is not None:
         return args.seed, f"fixed seed {args.seed} (--seed)", False
     if args.train:
@@ -579,7 +646,7 @@ def run_once(seed, seed_note, groups, model, threshold, training_text, setup):
     rng = random.Random(seed)
 
     print("=== PROGRESS ===")
-    # heldout sweeps every length, same-text keeps to the single length it always used
+    # heldout sweeps every length, same-text keeps to one
     lengths = sorted(groups["limits"]) if setup == "heldout" else (PASSAGE_LENGTH,)
     sweep_scores = markov_scores_by_length(model, training_text, lengths, rng, report=print)
     scores = {order: sweep_scores[order, PASSAGE_LENGTH] for order in ORDERS}
@@ -649,13 +716,13 @@ def run_once(seed, seed_note, groups, model, threshold, training_text, setup):
             (observed_gap, p_value))
     history_rows = load_history()
 
-    run_note = (f"{PASSAGES_PER_ORDER} passages x {PASSAGE_LENGTH} words per order, "
-                f"seed {seed}")
+    run_note = (f"{PASSAGES_PER_ORDER} texts per order, each {PASSAGE_LENGTH} words long. "
+                f"Bars: 95% bootstrap interval.")
 
     if setup == "same-text":
         rate_plot = FIGURES_DIR / "markov_rq2_before_same_text.png"
         plot_detection_by_order(rates, cis, rate_plot,
-                                "RQ2 (before): Markov trained on the same human text as the detector",
+                                "First run: Markov trained on the same human text as the detector",
                                 run_note)
     else:
         rate_plot = FIGURES_DIR / "markov_rq2_after_heldout.png"
@@ -675,53 +742,65 @@ def run_once(seed, seed_note, groups, model, threshold, training_text, setup):
         for key in LLMS:
             print(f"  {LLM_NAMES[key]:<20} {groups['llm_rates'][key]:>6.1%}")
 
-        references = {LLM_NAMES[key]: (groups["llm_rates"][key], LLM_COLORS[key]) for key in LLMS}
-        plot_detection_by_order(rates, cis, rate_plot,
-                                "RQ2 (after): Markov trained on human text the detector never saw",
-                                run_note, references=references, y_top=None)
+        plot_detection_by_order(
+            rates, cis, rate_plot,
+            "Markov scale: detection rate per Markov order and per LLM (held-out run)",
+            run_note, references=groups["llm_references"])
 
-    score_plot = FIGURES_DIR / "markov_score_by_order.png"
-    plot_score_by_order(stats, threshold, score_plot)
-    history_plot = FIGURES_DIR / "markov_detection_history.png"
+        plot_score_distributions(scores, groups["human_scores"], threshold,
+                                 FIGURES_DIR / "markov_score_distributions.png")
+        plot_length_sweep(sweep, FIGURES_DIR / "markov_length_sweep.png",
+                          "Markov detection rate by text length (held-out run)")
+
+    history_plot = DEV_FIGURES_DIR / "markov_detection_history.png"
     plot_history(history_rows, history_plot, SETUP_LABEL[setup])
 
     print()
     print(f"run logged to {HISTORY_FILE.resolve()} ({len(history_rows)} rows total, "
           f"{len(set(r['run_timestamp'] for r in history_rows))} runs so far)")
-    print(f"plots: {rate_plot.name}, {score_plot.name}, {history_plot.name} "
-          f"in {FIGURES_DIR.resolve()}")
+    written = [rate_plot.name]
+    if setup == "heldout":
+        written[1:1] = ["markov_score_distributions.png", "markov_length_sweep.png"]
+    print(f"plots: {', '.join(written)} in {FIGURES_DIR.resolve()}")
+    print(f"run log: {history_plot.name} in {DEV_FIGURES_DIR.resolve()}")
 
     return passed
 
 
 def main():
     args = parse_args()
-    by_split = load_reviews()
-    if not by_split["test"] or not by_split["calibration"]:
-        print(pass_fail("FAIL", False) + ": missing human reviews in the test or calibration "
-              "split, nothing to run")
-        sys.exit(1)
 
     if args.setup == "same-text":
-        # the original path: detector and generator both from the test-split humans
+        # detector and generator both from the test-split humans
+        by_split = load_reviews()
+        if not by_split["test"] or not by_split["calibration"]:
+            print(pass_fail("FAIL", False) + ": missing human reviews in the test or "
+                  "calibration split, nothing to run")
+            sys.exit(1)
         model = count_bigrams(by_split["test"])
         threshold = detection_threshold(model, by_split["calibration"])
         training_text = " ".join(by_split["test"])
         groups = {"model": by_split["test"], "threshold": by_split["calibration"],
-                  "check": [], "limits": {PASSAGE_LENGTH: threshold}, "llm_rates": {}}
+                  "check": [], "limits": {PASSAGE_LENGTH: threshold}, "llm_rates": {},
+                  "llm_references": {}, "human_scores": []}
     else:
-        # three groups that do not overlap, so nothing is tested on text it was built from
+        # three groups that do not overlap
         model, model_reviews, threshold_reviews, check_reviews = build_heldout_groups()
         threshold_scored = score_reviews(threshold_reviews, model)
         limits = thresholds_per_length(threshold_scored)
         threshold = limits[PASSAGE_LENGTH]
         training_text = " ".join(r["text"] for r in check_reviews if r["source"] == "human")
 
-        # the same three LLMs on the same check group, for the reference lines
+        # reference lines, same check group
         check_scored = score_reviews(check_reviews, model)
-        llm_rates, _ = detection_rates(threshold_scored, check_scored, LLMS, PLACE, PASSAGE_LENGTH)
+        llm_rates, llm_boot = detection_rates(threshold_scored, check_scored, LLMS,
+                                              PLACE, PASSAGE_LENGTH)
+        llm_references = {LLM_LABELS[key]: (llm_rates[key], interval(llm_boot[key]))
+                          for key in LLMS}
+        _, human_scores = scores_of(threshold_scored, "human", PLACE, PASSAGE_LENGTH)
         groups = {"model": model_reviews, "threshold": threshold_reviews, "check": check_reviews,
-                  "limits": limits, "llm_rates": llm_rates}
+                  "limits": limits, "llm_rates": llm_rates, "llm_references": llm_references,
+                  "human_scores": human_scores}
 
     seed, seed_note, is_train = resolve_seed(args)
     passed = run_once(seed, seed_note, groups, model, threshold, training_text, args.setup)

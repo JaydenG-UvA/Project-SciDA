@@ -1,11 +1,12 @@
-"""Detection rate across both Markov order and text length, the two axes in the plan.
+"""Retired: detection rate across Markov order and text length, pre-split design.
 
-markov_detection.py measures one length at a time. This runs the same measurement at
-every length in text_lengths.TARGET_LENGTHS (50, 100, 200, 400, 800) and every order,
-so the length question in RQ1 and the order question in RQ2 can be read off one figure.
+Kept for the record, not part of the reported results. It trains the detector and the
+Markov generator on the same test-split humans, which markov_detection.py --setup
+heldout no longer does, and it sets the threshold from the processed sample rather
+than from held-out papers. Its numbers are not comparable to the reported run.
 
-Human and LLM reviews are cut to the same lengths and scored alongside, so the Markov
-curves can be read against where the real writers sit.
+Replaced by: markov_detection.py --setup heldout for the Markov curves, and
+notebooks/detection_results.ipynb for the LLM curves by length.
 
 Run:
     python3 src/markov/length_sweep.py
@@ -32,7 +33,7 @@ from markov_detection import (  # noqa: E402
 )
 from sample_size import format_duration  # noqa: E402
 
-FIGURES_DIR = Path(__file__).resolve().parent.parent.parent / "figures"
+FIGURES_DIR = Path(__file__).parent / "figures"
 FIGURES_DIR.mkdir(exist_ok=True)
 RESULTS_DIR = Path(__file__).parent / "results"
 RESULTS_DIR.mkdir(exist_ok=True)
@@ -81,7 +82,7 @@ def sweep(model, training_text, by_source, lengths, orders, passages, rng, repor
     """{(group, order, length): measurement} for every Markov order at every length,
     plus the human and LLM reviews cut to those same lengths.
 
-    The threshold is recomputed per length: a 50-word text and an 800-word text do not
+    The threshold is recomputed per length: a 50-word text and a 400-word text do not
     score on the same scale, so one global cutoff would make short texts look flagged
     for the wrong reason."""
     results = {}
@@ -298,7 +299,7 @@ def main():
             n = results[(group, _order_of(group), length)]["n_scored"]
             print(f"    {group} at {length} words: n={n}")
 
-    out_path = plot_sweep(results, FIGURES_DIR / "markov_length_sweep.png")
+    out_path = plot_sweep(results, FIGURES_DIR / "markov_length_sweep_oldsetup.png")
     print()
     if not args.replot:
         print(f"sweep saved to {SWEEP_FILE.resolve()} ({len(results)} cells)")
