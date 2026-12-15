@@ -3,6 +3,7 @@ line style = how strong that one transition is (solid = common, dotted = rare).
 """
 import argparse
 import math
+from pathlib import Path
 
 import matplotlib.pyplot as plt
 import networkx as nx
@@ -11,7 +12,7 @@ from markov import DEFAULT_SEED, load_text, ngram_conditional_frequencies, ngram
 
 DEFAULT_TOP_WORDS = 15  # only the most common words get a circle, otherwise the graph is unreadable
 DEFAULT_EDGES_PER_WORD = 3  # only each word's most common next-words get a line
-DEFAULT_OUTPUT = "markov_graph.png"
+DEFAULT_OUTPUT = Path(__file__).resolve().parent.parent.parent / "figures" / "markov_graph.png"
 
 
 def build_word_graph(tokens, top_words=DEFAULT_TOP_WORDS, edges_per_word=DEFAULT_EDGES_PER_WORD):

@@ -226,8 +226,7 @@ __marimo__/
 data/raw/
 .DS_Store
 
-# Generated figures: reproduced by rerunning the scripts, not committed
-src/markov/figures/
+# Generated output that is not a figure
 src/comparison/output/
 
 # Public-domain books used as Markov training text, re-downloadable from Project Gutenberg

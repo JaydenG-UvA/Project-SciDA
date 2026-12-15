@@ -26,7 +26,7 @@ sys.path.insert(0, str(Path(__file__).parent))
 
 from markov_detection import ALPHA, permutation_test_rate_drop  # noqa: E402
 
-FIGURES_DIR = Path(__file__).parent / "figures"
+FIGURES_DIR = Path(__file__).resolve().parent.parent.parent / "figures"
 FIGURES_DIR.mkdir(exist_ok=True)
 RESULTS_DIR = Path(__file__).parent / "results"
 RESULTS_DIR.mkdir(exist_ok=True)

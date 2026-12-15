@@ -32,7 +32,7 @@ from markov_detection import (  # noqa: E402
 )
 from sample_size import format_duration  # noqa: E402
 
-FIGURES_DIR = Path(__file__).parent / "figures"
+FIGURES_DIR = Path(__file__).resolve().parent.parent.parent / "figures"
 FIGURES_DIR.mkdir(exist_ok=True)
 RESULTS_DIR = Path(__file__).parent / "results"
 RESULTS_DIR.mkdir(exist_ok=True)
