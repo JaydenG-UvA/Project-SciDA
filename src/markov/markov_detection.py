@@ -25,6 +25,9 @@ sys.path.insert(0, str(Path(__file__).parent.parent))  # for bigram_score.py, sr
 
 from bigram_score import bigram_score, count_bigrams  # noqa: E402
 from markov import ngram_conditional_frequencies, generate, tokenize  # noqa: E402
+from evaluation import detection_rates, score_reviews, scores_of, threshold as score_threshold  # noqa: E402
+from reviews import AFTER_CHATGPT, load_reviews as load_raw_reviews, split_papers  # noqa: E402
+from text_lengths import TARGET_LENGTHS  # noqa: E402
 
 # ============================================================================
 # Terminal colour helpers
@@ -61,7 +64,7 @@ FIGURES_DIR.mkdir(exist_ok=True)
 RESULTS_DIR = Path(__file__).parent / "results"
 RESULTS_DIR.mkdir(exist_ok=True)
 HISTORY_FILE = RESULTS_DIR / "markov_detection_history.csv"
-HISTORY_FIELDS = ["run_timestamp", "seed", "order", "difficulty", "passages_per_order", "passage_length",
+HISTORY_FIELDS = ["run_timestamp", "seed", "setup", "order", "difficulty", "passages_per_order", "passage_length",
                    "threshold", "detection_rate", "rate_ci_low", "rate_ci_high",
                    "mean_score", "median_score", "stdev", "gap_to_threshold",
                    "permutation_p_value", "significant_at_alpha_05"]
@@ -101,6 +104,79 @@ def detection_threshold(model, calibration_texts, false_positive_rate=FALSE_POSI
         raise ValueError("no scorable calibration reviews, nothing to set a threshold from")
     index = max(0, round(false_positive_rate * len(scores)) - 1)
     return scores[index]
+
+
+SETUPS = ("heldout", "same-text")  # which text the detector and the generator come from
+SETUP_LABEL = {"heldout": "heldout", "same-text": "same_text"}  # as written to the CSV
+
+LLMS = ("gpt4o", "claude", "gemini")
+LLM_NAMES = {"gpt4o": "GPT-4o", "claude": "Claude Sonnet 3.5", "gemini": "Gemini 1.5 Pro"}
+LLM_COLORS = {"gpt4o": "tab:purple", "claude": "tab:brown", "gemini": "tab:green"}
+PLACE = "random"  # a stretch from a random place, the notebook's main result
+
+
+# ============================================================================
+# Held-out groups (same division as notebooks/detection_results.ipynb)
+# ============================================================================
+
+def build_heldout_groups():
+    """Model, threshold and check groups, divided as in detection_results.ipynb.
+
+    The three never overlap, so nothing is tested on text it was built from. Post
+    ChatGPT conferences are dropped: a "human" review from those may be LLM written.
+    """
+    model_reviews = [r for r in load_raw_reviews("calibration") if r["source"] == "human"]
+    model = count_bigrams([r["text"] for r in model_reviews])
+
+    before_chatgpt = [r for r in load_raw_reviews("test") if r["conference"] not in AFTER_CHATGPT]
+    part_of = split_papers(before_chatgpt, {"threshold": 0.5, "check": 0.5})
+    threshold_reviews = [r for r in before_chatgpt
+                         if part_of[r["paper"]] == "threshold" and r["source"] == "human"]
+    check_reviews = [r for r in before_chatgpt if part_of[r["paper"]] == "check"]
+    return model, model_reviews, threshold_reviews, check_reviews
+
+
+def thresholds_per_length(threshold_scored, lengths=TARGET_LENGTHS):
+    """{length: score below which a text counts as flagged}, one per length.
+
+    Separate per length because a short stretch averages fewer word pairs and so
+    scatters more widely: one threshold would allow far more than 5 percent false
+    alarms at 50 words and far fewer at 400.
+    """
+    limits = {}
+    for length in lengths:
+        _, human_scores = scores_of(threshold_scored, "human", PLACE, length)
+        limits[length] = score_threshold(human_scores)
+    return limits
+
+
+def markov_scores_by_length(model, training_text, lengths, rng, report=lambda msg: None):
+    """{(order, length): [score, ...]} for passages generated to exactly `length` words.
+
+    Generated once and reused for every table and figure below, so the rate quoted at
+    one length is always the same number rather than a fresh sample of it.
+    """
+    scores = {}
+    for order in ORDERS:
+        label = ORDER_DIFFICULTY.get(order, "")
+        start = time.monotonic()
+        report(f"order {order} ({label}): generating and scoring {PASSAGES_PER_ORDER} passages "
+               f"at {', '.join(str(n) for n in lengths)} words...")
+        for length in lengths:
+            passages = generate_passages(training_text, order, PASSAGES_PER_ORDER, length, rng)
+            scores[order, length] = [s for s in (bigram_score(p, model) for p in passages)
+                                      if s is not None]
+        report(f"order {order} ({label}): done in {time.monotonic() - start:.1f}s")
+    return scores
+
+
+def rates_from_scores(scores, limits, rng):
+    """{(order, length): (rate, (ci_low, ci_high))} from already-generated scores."""
+    results = {}
+    for (order, length), order_scores in scores.items():
+        flags = [s < limits[length] for s in order_scores]
+        results[order, length] = (sum(flags) / len(flags), bootstrap_ci(flags, rng))
+    return results
 
 
 # ============================================================================
@@ -258,7 +334,7 @@ def last_run_fingerprint(history_path):
     ))
 
 
-def log_run(run_timestamp, seed, rates, stats, threshold, cis, permutation_result,
+def log_run(run_timestamp, seed, setup, rates, stats, threshold, cis, permutation_result,
             history_path=HISTORY_FILE, report=print):
     """Append one row per order for this run to the history CSV, unless this run's
     numbers are an exact repeat of the last logged run (same seed, same result) - that
@@ -281,6 +357,7 @@ def log_run(run_timestamp, seed, rates, stats, threshold, cis, permutation_resul
             writer.writerow({
                 "run_timestamp": run_timestamp,
                 "seed": seed,
+                "setup": setup,
                 "order": order,
                 "difficulty": ORDER_DIFFICULTY.get(order, ""),
                 "passages_per_order": PASSAGES_PER_ORDER,
@@ -320,10 +397,16 @@ def load_history(history_path=HISTORY_FILE):
 # Plotting
 # ============================================================================
 
-def plot_history(history_rows, out_path):
+def plot_history(history_rows, out_path, setup=None):
     """Detection rate per order across every run logged so far, one line per order,
     run number on the x-axis, so progress across repeated train-and-test runs is visible."""
     import matplotlib.pyplot as plt
+
+    # one setup per figure: a line across two setups would compare different experiments
+    if setup is not None:
+        history_rows = [row for row in history_rows if row.get("setup") == setup]
+    if not history_rows:
+        return
 
     timestamps = sorted(set(row["run_timestamp"] for row in history_rows))
     run_index = {timestamp: i + 1 for i, timestamp in enumerate(timestamps)}
@@ -343,7 +426,7 @@ def plot_history(history_rows, out_path):
                label=f"{FALSE_POSITIVE_RATE:.0%} human false-positive rate")
     ax.set_xlabel("run number")
     ax.set_ylabel("detection rate")
-    ax.set_title("Markov-Generator detection rate across runs, by order")
+    ax.set_title(f"Markov-Generator detection rate across runs, by order ({setup or 'all setups'})")
     ax.set_xticks(sorted(run_index.values()))
     ax.set_ylim(0, 1)
     ax.legend()
@@ -352,21 +435,56 @@ def plot_history(history_rows, out_path):
     plt.close(fig)
 
 
-def plot_detection_by_order(rates, out_path):
+def plot_detection_by_order(rates, cis, out_path, title, note, references=None, y_top=10):
+    """Detection rate per order, as percentages on a y-axis zoomed to 0 to 10 percent.
+
+    Zoomed because every rate measured so far is under 3 percent: on a 0 to 100 axis
+    the points sit on the axis line and nothing can be read off them. Title and
+    out_path are arguments so one training condition per file can share this code.
+    references is {label: (rate, colour)} drawn as dotted horizontal lines, for comparing
+    the generators against real LLMs. y_top of None lets the axis fit the data instead.
+    """
     import matplotlib.pyplot as plt
 
     orders = sorted(rates)
-    values = [rates[n] for n in orders]
-    fig, ax = plt.subplots()
-    ax.plot(orders, values, marker="o")
-    ax.axhline(FALSE_POSITIVE_RATE, linestyle="--", label=f"{FALSE_POSITIVE_RATE:.0%} human false-positive rate")
+    values = [100 * rates[n] for n in orders]
+
+    # errorbar wants distances from the point, not the interval edges themselves
+    lower = [values[i] - 100 * cis[n][0] for i, n in enumerate(orders)]
+    upper = [100 * cis[n][1] - values[i] for i, n in enumerate(orders)]
+
+    fig, ax = plt.subplots(figsize=(10.5, 5))
+    ax.errorbar(orders, values, yerr=[lower, upper], fmt="o-", capsize=5,
+                label="detection rate with 95% bootstrap CI")
+
+    # offset by the bar length so the label clears the whisker, not the point
+    for order, value, up in zip(orders, values, upper):
+        ax.annotate(f"{value:.1f}%", xy=(order, value + up), xytext=(0, 9),
+                    textcoords="offset points", ha="center", fontsize=10)
+
+    ax.axhline(100 * FALSE_POSITIVE_RATE, linestyle="--", color="tab:red",
+               label=f"{FALSE_POSITIVE_RATE:.0%} of humans falsely flagged (threshold)")
     ax.set_xlabel("Markov order n")
-    ax.set_ylabel("detection rate")
-    ax.set_title("RQ2: bigram-detector detection rate vs Markov order")
+    ax.set_ylabel("detection rate (%)")
+    ax.set_title(title)
     ax.set_xticks(orders)
-    ax.set_ylim(0, 1)
-    ax.legend()
-    fig.tight_layout()
+    for label, (rate, color) in sorted((references or {}).items(), key=lambda kv: -kv[1][0]):
+        ax.axhline(100 * rate, linestyle=":", linewidth=1.6, color=color,
+                   label=f"{label} ({100 * rate:.1f}%)")
+
+    if y_top is None:
+        ax.set_ylim(bottom=0)
+    else:
+        ax.set_ylim(0, y_top)
+    ax.grid(axis="y", alpha=0.3)
+    ax.legend(loc="upper left", bbox_to_anchor=(1.02, 1), borderaxespad=0, fontsize=9,
+              frameon=False)
+
+    # conditions printed on the figure so it can be read without the console output
+    fig.text(0.5, 0.015, note, ha="center", fontsize=9, color="dimgray")
+
+    fig.tight_layout(rect=(0, 0.04, 1, 1))
+    fig.subplots_adjust(right=0.68)
     fig.savefig(out_path)
     plt.close(fig)
 
@@ -399,6 +517,9 @@ def plot_score_by_order(stats, threshold, out_path):
 def parse_args():
     parser = argparse.ArgumentParser(
         description="Generate Markov text at orders 1..4 and score it with the bigram detector.")
+    parser.add_argument("--setup", choices=SETUPS, default="heldout",
+                        help="which text the detector and the generator come from "
+                             "(default: heldout, the three non-overlapping groups)")
     parser.add_argument("--seed", type=int, default=None,
                          help=f"fixed seed, for a reproducible run (default without this flag "
                               f"and without --train: the bundled seed, {SEED})")
@@ -450,7 +571,7 @@ def keep_training():
 # Main: run the pipeline, print the report, log and plot
 # ============================================================================
 
-def run_once(seed, seed_note, by_split, model, threshold, training_text):
+def run_once(seed, seed_note, groups, model, threshold, training_text, setup):
     """One full generate-score-report-log round for a given seed. Returns whether
     H1 passed, for the caller's exit code."""
     print(f"seed for this run: {seed_note}")
@@ -458,8 +579,10 @@ def run_once(seed, seed_note, by_split, model, threshold, training_text):
     rng = random.Random(seed)
 
     print("=== PROGRESS ===")
-    scores = score_by_order(model, training_text, ORDERS, PASSAGES_PER_ORDER, PASSAGE_LENGTH, rng,
-                             report=print)
+    # heldout sweeps every length, same-text keeps to the single length it always used
+    lengths = sorted(groups["limits"]) if setup == "heldout" else (PASSAGE_LENGTH,)
+    sweep_scores = markov_scores_by_length(model, training_text, lengths, rng, report=print)
+    scores = {order: sweep_scores[order, PASSAGE_LENGTH] for order in ORDERS}
     print()
     rates = detection_rate_by_order(scores, threshold)
     stats = score_stats_by_order(scores, threshold)
@@ -468,8 +591,10 @@ def run_once(seed, seed_note, by_split, model, threshold, training_text):
 
     # ---- results table ----
     print("=== RESULTS ===")
-    print(f"test split (trains the detector): {len(by_split['test'])} human reviews   "
-          f"calibration split (sets the threshold): {len(by_split['calibration'])} human reviews")
+    print(f"setup: {highlight(setup)}   detector: {len(groups['model'])} human reviews   "
+          f"threshold: {len(groups['threshold'])} human reviews   "
+          f"generator: {sum(r['source'] == 'human' for r in groups['check']) or len(groups['model'])} "
+          f"human reviews")
     print(f"threshold: {highlight(f'{threshold:.4f}')}   "
           f"passages per order: {PASSAGES_PER_ORDER} x {PASSAGE_LENGTH} words")
     print()
@@ -520,20 +645,51 @@ def run_once(seed, seed_note, by_split, model, threshold, training_text):
 
     # ---- log + plot ----
     run_timestamp = datetime.now(timezone.utc).isoformat()
-    log_run(run_timestamp, seed, rates, stats, threshold, cis, (observed_gap, p_value))
+    log_run(run_timestamp, seed, SETUP_LABEL[setup], rates, stats, threshold, cis,
+            (observed_gap, p_value))
     history_rows = load_history()
 
-    rate_plot = FIGURES_DIR / "markov_detection_by_order.png"
-    plot_detection_by_order(rates, rate_plot)
+    run_note = (f"{PASSAGES_PER_ORDER} passages x {PASSAGE_LENGTH} words per order, "
+                f"seed {seed}")
+
+    if setup == "same-text":
+        rate_plot = FIGURES_DIR / "markov_rq2_before_same_text.png"
+        plot_detection_by_order(rates, cis, rate_plot,
+                                "RQ2 (before): Markov trained on the same human text as the detector",
+                                run_note)
+    else:
+        rate_plot = FIGURES_DIR / "markov_rq2_after_heldout.png"
+        sweep = rates_from_scores(sweep_scores, groups["limits"], rng)
+
+        print()
+        print("=== DETECTION RATE BY ORDER AND LENGTH (held-out training text) ===")
+        print(f"{'order':>6} | " + " | ".join(f"{length:>16}" for length in lengths))
+        for order in ORDERS:
+            cells = [f"{sweep[order, length][0]:>5.1%} "
+                     f"[{sweep[order, length][1][0]:.1%}, {sweep[order, length][1][1]:.1%}]".rjust(16)
+                     for length in lengths]
+            print(f"{order:>6} | " + " | ".join(cells))
+
+        print()
+        print(f"LLM detection rates at {PASSAGE_LENGTH} words, same check group, place '{PLACE}':")
+        for key in LLMS:
+            print(f"  {LLM_NAMES[key]:<20} {groups['llm_rates'][key]:>6.1%}")
+
+        references = {LLM_NAMES[key]: (groups["llm_rates"][key], LLM_COLORS[key]) for key in LLMS}
+        plot_detection_by_order(rates, cis, rate_plot,
+                                "RQ2 (after): Markov trained on human text the detector never saw",
+                                run_note, references=references, y_top=None)
+
     score_plot = FIGURES_DIR / "markov_score_by_order.png"
     plot_score_by_order(stats, threshold, score_plot)
     history_plot = FIGURES_DIR / "markov_detection_history.png"
-    plot_history(history_rows, history_plot)
+    plot_history(history_rows, history_plot, SETUP_LABEL[setup])
 
     print()
     print(f"run logged to {HISTORY_FILE.resolve()} ({len(history_rows)} rows total, "
           f"{len(set(r['run_timestamp'] for r in history_rows))} runs so far)")
-    print(f"plots: {rate_plot.name}, {score_plot.name}, {history_plot.name} in {FIGURES_DIR.resolve()}")
+    print(f"plots: {rate_plot.name}, {score_plot.name}, {history_plot.name} "
+          f"in {FIGURES_DIR.resolve()}")
 
     return passed
 
@@ -546,12 +702,29 @@ def main():
               "split, nothing to run")
         sys.exit(1)
 
-    model = count_bigrams(by_split["test"])
-    threshold = detection_threshold(model, by_split["calibration"])
-    training_text = " ".join(by_split["test"])
+    if args.setup == "same-text":
+        # the original path: detector and generator both from the test-split humans
+        model = count_bigrams(by_split["test"])
+        threshold = detection_threshold(model, by_split["calibration"])
+        training_text = " ".join(by_split["test"])
+        groups = {"model": by_split["test"], "threshold": by_split["calibration"],
+                  "check": [], "limits": {PASSAGE_LENGTH: threshold}, "llm_rates": {}}
+    else:
+        # three groups that do not overlap, so nothing is tested on text it was built from
+        model, model_reviews, threshold_reviews, check_reviews = build_heldout_groups()
+        threshold_scored = score_reviews(threshold_reviews, model)
+        limits = thresholds_per_length(threshold_scored)
+        threshold = limits[PASSAGE_LENGTH]
+        training_text = " ".join(r["text"] for r in check_reviews if r["source"] == "human")
+
+        # the same three LLMs on the same check group, for the reference lines
+        check_scored = score_reviews(check_reviews, model)
+        llm_rates, _ = detection_rates(threshold_scored, check_scored, LLMS, PLACE, PASSAGE_LENGTH)
+        groups = {"model": model_reviews, "threshold": threshold_reviews, "check": check_reviews,
+                  "limits": limits, "llm_rates": llm_rates}
 
     seed, seed_note, is_train = resolve_seed(args)
-    passed = run_once(seed, seed_note, by_split, model, threshold, training_text)
+    passed = run_once(seed, seed_note, groups, model, threshold, training_text, args.setup)
 
     while is_train and keep_training():
         print()
@@ -559,7 +732,7 @@ def main():
         print()
         seed = new_random_seed()
         passed = run_once(seed, f"new random seed {seed} (--train, another round)",
-                           by_split, model, threshold, training_text)
+                           groups, model, threshold, training_text, args.setup)
 
     sys.exit(0 if passed else 1)
 
