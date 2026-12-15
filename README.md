@@ -95,3 +95,9 @@ The checks run directly, without pytest:
     python src/test_text_lengths.py
 
 The notebooks are run from the `notebooks/` folder and need the raw data. `detection_results.ipynb` takes about a minute.
+
+Both RQ2 figures come from one script: `--setup heldout` is the result, `--setup same-text` reproduces the earlier run where the generator trained on the same reviews the detector did.
+
+    python src/markov/markov_detection.py --setup heldout --seed 202627
+    python src/markov/markov_detection.py --setup same-text --seed 202627
+
