@@ -3,3 +3,4 @@ matplotlib
 notebook
 networkx
 pypdf
+datasets

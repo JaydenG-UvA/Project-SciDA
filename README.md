@@ -34,8 +34,6 @@ Our primary dataset contains 36,000 LLM-written reviews, paired with their own h
    - H0: a review written by one author type writes similar to that of a different one
    - H1: reviews by the same author type are more similar to each other.
 
-The text lengths we test are 50, 100, 200 and 400 words.
-
 ## How the detector is evaluated
 
 The reviews are used in three separate groups, and no paper is in more than one of them:
@@ -50,6 +48,18 @@ Intervals come from a bootstrap that resamples papers, because reviews of the sa
 
 Conferences that were reviewed after ChatGPT came out (NeurIPS 2023, ICLR 2024, NeurIPS 2024) are kept out of all three groups, because a human review from those could have been written with an LLM. We look at them separately.
 
+## The parts of the project
+
+**Bigram detector (questions 1 and 3).** `src/bigram_score.py` builds the bigram model and gives a text its score. `src/reviews.py` loads the reviews and divides them by paper, and `src/evaluation.py` sets the threshold and measures detection rates with bootstrap intervals. `notebooks/bigram_score.ipynb` shows how the score behaves and which choices were made for the detector. `notebooks/detection_results.ipynb` holds the detection rates per text length and per LLM, and the look at human reviews per conference.
+
+**Markov generators (question 2).** `src/markov/markov.py` generates text with word-level Markov generators of order 1 to 4, trained on human reviews. `src/markov/markov_detection.py` scores that text with the same bigram detector and threshold, and reports the detection rate per order with a bootstrap interval and a permutation test. In the default setup (`--setup heldout`) the generators are trained on human reviews that neither the model nor the threshold has seen. The first design (`--setup same-text`), where generator and detector read the same reviews, is kept for comparison. `src/markov/sample_size.py` works out how many generated texts the test needs. `src/markov/length_sweep.py` belongs to the first design and is no longer part of the results. `notebooks/markov_detection.ipynb` walks through the first design.
+
+**N-gram counting score.** `src/ngram_counting/ngram_count.py` is a second score that was built separately. It counts which word follows which in the calibration files of each LLM, turns the counts into probabilities, and scores a text by the average probability of each next word. The count tables are saved in `src/ngram_counting/ngram_dictionaries/`. The score is tried on 500 human and 500 AI texts from the Academic-Text-arxiv-gpt-gemini dataset, and the plots are in `src/ngram_counting/results/`.
+
+**Comparing the two scores.** `src/comparison/compare_scorers.py` runs the bigram score and the n-gram counting score on the same reviews and on Markov text, and plots them side by side.
+
+The extra question 4 is not part of this repository.
+
 ## Data
 
 AI Peer Review Detection Benchmark (Intel Labs): human and LLM-written reviews of the same ICLR and NeurIPS papers, about 36,000 pairs per LLM, divided into a calibration split and a test split. The raw data is about 700 MB and is not in Git. Download it with
@@ -58,24 +68,33 @@ AI Peer Review Detection Benchmark (Intel Labs): human and LLM-written reviews o
 
 See `data/README.md` for the source, the licence and what the columns mean.
 
-`data/Labeled_texts.csv` holds a second set of texts labelled human or AI. It is not used for the questions above.
+Other data in the repository:
+
+- `data/processed/peer_reviews_sample.csv`: 2,000 reviews per source (human, GPT-4o, Claude, Gemini), sampled from the raw data by `data/clean_data.py`. Used by the first Markov design and by the comparison script.
+- `data/Labeled_texts.csv`: a second set of texts labelled human or AI. It is not used for the research questions.
+- Academic-Text-arxiv-gpt-gemini (`SES-Lab-OTH/Academic-Text-arxiv-gpt-gemini` on Hugging Face): academic texts labelled human or AI, used by the n-gram counting score. It is downloaded when that script runs.
 
 ## Structure
 
-| Path                                | Contents                                                                     |
-| ----------------------------------- | ---------------------------------------------------------------------------- |
-| `data/`                             | Datasets, the download script and the cleaning script. See `data/README.md`. |
-| `src/bigram_score.py`               | The bigram model and the score.                                              |
-| `src/reviews.py`                    | Loads the reviews from the raw data and divides them by paper.               |
-| `src/evaluation.py`                 | Threshold, detection rates and bootstrap intervals.                          |
-| `src/text_lengths.py`               | Splits text into words and cuts reviews to a fixed number of words.          |
-| `src/markov/`                       | Word-level Markov text generator. See `src/markov/README.md`.                |
-| `src/test_*.py`                     | Checks for the modules above.                                                |
-| `notebooks/bigram_score.ipynb`      | How the score behaves, and the choices made for the detector.                |
-| `notebooks/detection_results.ipynb` | Detection rates per length and per LLM (questions 1 and 3).                  |
-| `figures/`                          | Figures used in the presentation.                                            |
-| `results/`                          | Tables and numbers produced by the code.                                     |
-| `presentation/`                     | Slides.                                                                      |
+| Path                                | Contents                                                                             |
+| ----------------------------------- | ------------------------------------------------------------------------------------ |
+| `data/`                             | Datasets, the download script and the cleaning script. See `data/README.md`.         |
+| `src/bigram_score.py`               | The bigram model and the score.                                                      |
+| `src/reviews.py`                    | Loads the reviews from the raw data and divides them by paper.                       |
+| `src/evaluation.py`                 | Threshold, detection rates and bootstrap intervals.                                  |
+| `src/text_lengths.py`               | Splits text into words and cuts reviews to a fixed number of words.                  |
+| `src/markov/`                       | Markov text generator and the detection of its text. See `src/markov/README.md`.     |
+| `src/markov/results/`               | Logs of the Markov runs.                                                             |
+| `src/ngram_counting/`               | The n-gram counting score, its saved count tables and its plots.                     |
+| `src/comparison/`                   | Runs the two scores side by side on the same texts.                                  |
+| `src/pdf_to_txt.py`                 | Extracts the text of a PDF into a text file.                                         |
+| `src/test_*.py`                     | Checks for the modules in `src/`. The Markov checks are in `src/markov/test_markov.py`. |
+| `notebooks/bigram_score.ipynb`      | How the score behaves, and the choices made for the detector.                        |
+| `notebooks/detection_results.ipynb` | Detection rates per length and per LLM (questions 1 and 3).                          |
+| `notebooks/markov_detection.ipynb`  | Detection of Markov text, first design (question 2).                                 |
+| `notebooks/detection.ipynb`         | First notes for the n-gram counting score.                                           |
+| `figures/`                          | Figures used in the presentation.                                                    |
+| `presentation/`                     | Slides.                                                                              |
 
 ## Setup
 
@@ -93,6 +112,7 @@ The checks run directly, without pytest:
     python src/test_reviews.py
     python src/test_evaluation.py
     python src/test_text_lengths.py
+    python src/markov/test_markov.py
 
 The notebooks are run from the `notebooks/` folder and need the raw data. `detection_results.ipynb` takes about a minute.
 
@@ -101,3 +121,11 @@ Both RQ2 figures come from one script: `--setup heldout` is the result, `--setup
     python src/markov/markov_detection.py --setup heldout --seed 202627
     python src/markov/markov_detection.py --setup same-text --seed 202627
 
+The comparison of the two scores:
+
+    python src/comparison/compare_scorers.py
+
+The n-gram counting script uses paths relative to its own folder, so run it from there:
+
+    cd src/ngram_counting
+    python ngram_count.py
