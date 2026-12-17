@@ -3,13 +3,23 @@
 '''
 
 import pickle
-import argparse
-import csv
-import random
+from datasets import load_dataset
 import re
 from pathlib import Path
+import matplotlib.pyplot as plt
 
 N_COUNT = 1
+
+
+ds = load_dataset("SES-Lab-OTH/Academic-Text-arxiv-gpt-gemini")
+
+ds_human = ds["train"].filter(lambda x: x["label"] == 0)
+
+human_texts = ds_human.select(range(500))["text"]
+
+ds_ai = ds["train"].filter(lambda x: x["label"] == 1)
+
+ai_texts = ds_ai.select(range(500))["text"]
 
 
 claude_list = {
@@ -194,20 +204,82 @@ def test_scores(textlist, ngram_dict, path):
     return scores
 
 
+def test_scores_list(textlist, ngram_dict):
+    scores = []
+
+    for text in textlist:
+        words = tokenize(text)
+        scores.append(score_text(words, ngram_dict))
+
+    return scores
+
+
+def test_scores_list_length(textlist, ngram_dict):
+    scores = []
+
+    for text in textlist:
+        words = tokenize(text)
+        scores.append((score_text(words, ngram_dict), len(words)))
+
+    return scores
+
+
+def plot_scores(scores, save, model):
+    plt.hist(scores, bins=20, alpha=0.5,
+             label=model, edgecolor="black")
+
+    plt.xlabel("AI probability score")
+    plt.ylabel("Frequency")
+    plt.title("Comparison of AI probability scores")
+
+    plt.legend()
+
+    output_dir = "results"
+    plt.savefig(
+        output_dir + "/" + save + ".png",
+        dpi=300,
+        bbox_inches="tight"
+    )
+    plt.close()
+
+
+def plot_scores_length(scores, save, model):
+    cosine_scores = [x[0] for x in scores]
+    text_lengths = [x[1] for x in scores]
+
+    plt.scatter(cosine_scores, text_lengths)
+
+    plt.xlabel("Similarity score")
+    plt.ylabel("Text length")
+    plt.title("Similarity score vs. text length of " + model)
+
+    output_dir = "results"
+    plt.savefig(
+        output_dir + "/" + save + ".png",
+        dpi=300,
+        bbox_inches="tight"
+       )
+    plt.close()
+
+
+'''
 claude_scores = test_scores(filenames_test_claude,
                             unsave_dict("../../src/ngram_counting/ngram_dictionaries/claude_dict_perc.pkl"),
                             folder_test_claude_name)
-
-print(claude_scores)
 
 gemini_scores = test_scores(filenames_test_gemini,
                             unsave_dict("../../src/ngram_counting/ngram_dictionaries/gemini_dict_perc.pkl"),
                             folder_test_gemini_name)
 
-print(gemini_scores)
-
 gpt_scores = test_scores(filenames_test_gpt4o,
                             unsave_dict("../../src/ngram_counting/ngram_dictionaries/gpt_dict_perc.pkl"),
                             folder_test_gpt4o_name)
+'''
 
-print(gpt_scores)
+claude_scores = test_scores_list_length(ai_texts, unsave_dict("../../src/ngram_counting/ngram_dictionaries/claude_dict_perc.pkl"))
+gemini_scores = test_scores_list_length(ai_texts, unsave_dict("../../src/ngram_counting/ngram_dictionaries/gemini_dict_perc.pkl"))
+gpt_scores = test_scores_list_length(ai_texts, unsave_dict("../../src/ngram_counting/ngram_dictionaries/gpt_dict_perc.pkl"))
+
+plot_scores_length(claude_scores, "Plot_scores_N1_Claude_ai_vs_length", "Claude dict on ai text")
+plot_scores_length(gemini_scores, "Plot_scores_N1_Gemini_ai_vs_length", "Gemini dict on ai text")
+plot_scores_length(gpt_scores, "Plot_scores_N1_Gpt_ai_vs_length", "Gpt dict on ai text")
