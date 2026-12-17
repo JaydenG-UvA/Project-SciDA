@@ -24,40 +24,6 @@ ds_ai = ds["train"].filter(lambda x: x["label"] == 1)
 ai_texts = ds_ai.select(range(500))["text"]
 
 
-claude_list = {
-    "./data/raw/intel_peer_review/calibration/claude/ICLR2021.calibration.claude-sonnet-3.5v2.csv",
-    "./data/raw/intel_peer_review/calibration/claude/ICLR2022.calibration.claude-sonnet-3.5v2.csv",
-    "./data/raw/intel_peer_review/calibration/claude/NeurIPS2021.calibration.claude-sonnet-3.5v2.csv",
-    "./data/raw/intel_peer_review/calibration/claude/NeurIPS2022.calibration.claude-sonnet-3.5v2.csv"
-}
-
-gemini_list = {
-    "./data/raw/intel_peer_review/calibration/gemini/ICLR2021.calibration.gemini-1.5-pro-002.csv",
-    "./data/raw/intel_peer_review/calibration/gemini/ICLR2022.calibration.gemini-1.5-pro-002.csv",
-    "./data/raw/intel_peer_review/calibration/gemini/NeurIPS2021.calibration.gemini-1.5-pro-002.csv",
-    "./data/raw/intel_peer_review/calibration/gemini/NeurIPS2022.calibration.gemini-1.5-pro-002.csv"
-}
-
-gpt_list = {
-    "./data/raw/intel_peer_review/calibration/gpt4o/ICLR2021.calibration.gpt-4o.csv",
-    "./data/raw/intel_peer_review/calibration/gpt4o/ICLR2022.calibration.gpt-4o.csv",
-    "./data/raw/intel_peer_review/calibration/gpt4o/NeurIPS2021.calibration.gpt-4o.csv",
-    "./data/raw/intel_peer_review/calibration/gpt4o/NeurIPS2022.calibration.gpt-4o.csv"
-}
-
-folder_test_claude_name = "../../data/raw/intel_peer_review/test/claude/"
-folder_test_claude = Path("../../data/raw/intel_peer_review/test/claude")
-filenames_test_claude = [file.name for file in folder_test_claude.iterdir()]
-
-folder_test_gemini_name = "../../data/raw/intel_peer_review/test/gemini/"
-folder_test_gemini = Path("../../data/raw/intel_peer_review/test/gemini")
-filenames_test_gemini = [file.name for file in folder_test_gemini.iterdir()]
-
-folder_test_gpt4o_name = "../../data/raw/intel_peer_review/test/gpt4o/"
-folder_test_gpt4o = Path("../../data/raw/intel_peer_review/test/gpt4o")
-filenames_test_gpt4o = [file.name for file in folder_test_gpt4o.iterdir()]
-
-
 '''
 text read file from the assignments
 '''
@@ -245,6 +211,18 @@ def plot_scores(scores, save, model):
     plt.close()
 
 
+def plot_scores_nosave(scores, model):
+    plt.hist(scores, bins=20, alpha=0.5,
+             label=model, edgecolor="black")
+
+    plt.xlabel("AI probability score")
+    plt.ylabel("Frequency")
+    plt.title("Comparison of AI probability scores")
+    plt.legend()
+    plt.show()
+    plt.close()
+
+
 def plot_scores_length(scores, save, model):
     cosine_scores = [x[0] for x in scores]
     text_lengths = [x[1] for x in scores]
@@ -264,31 +242,80 @@ def plot_scores_length(scores, save, model):
     plt.close()
 
 
-'''
-claude_scores = test_scores(filenames_test_claude,
-                            unsave_dict("../../src/ngram_counting/ngram_dictionaries/claude_dict_perc.pkl"),
-                            folder_test_claude_name)
+def plot_scores_length_nosave(scores, model):
+    cosine_scores = [x[0] for x in scores]
+    text_lengths = [x[1] for x in scores]
 
-gemini_scores = test_scores(filenames_test_gemini,
-                            unsave_dict("../../src/ngram_counting/ngram_dictionaries/gemini_dict_perc.pkl"),
-                            folder_test_gemini_name)
+    plt.scatter(cosine_scores, text_lengths)
 
-gpt_scores = test_scores(filenames_test_gpt4o,
-                            unsave_dict("../../src/ngram_counting/ngram_dictionaries/gpt_dict_perc.pkl"),
-                            folder_test_gpt4o_name)
-'''
+    plt.xlabel("Similarity score")
+    plt.ylabel("Text length")
+    plt.title("Similarity score vs. text length of " + model)
+    plt.show()
+    plt.close()
 
-claude_scores = test_scores_list_length(ai_texts, unsave_dict("../../src/ngram_counting/ngram_dictionaries/claude_dict_perc.pkl"))
-gemini_scores = test_scores_list_length(ai_texts, unsave_dict("../../src/ngram_counting/ngram_dictionaries/gemini_dict_perc.pkl"))
-gpt_scores = test_scores_list_length(ai_texts, unsave_dict("../../src/ngram_counting/ngram_dictionaries/gpt_dict_perc.pkl"))
 
-plot_scores_length(claude_scores, "Plot_scores_N1_Claude_ai_vs_length", "Claude dict on ai text")
-plot_scores_length(gemini_scores, "Plot_scores_N1_Gemini_ai_vs_length", "Gemini dict on ai text")
-plot_scores_length(gpt_scores, "Plot_scores_N1_Gpt_ai_vs_length", "Gpt dict on ai text")
+if __name__ == "__main__":
 
-texts = list(human_texts) + list(ai_texts)
-labels = [0] * len(human_texts) + [1] * len(ai_texts)
+    '''
+    claude_scores = test_scores(filenames_test_claude,
+                                unsave_dict("../../src/ngram_counting/ngram_dictionaries/claude_dict_perc.pkl"),
+                                folder_test_claude_name)
 
-results = cluster_by_length(texts, true_labels=labels)
-for length, r in results.items():
-    print(length or "full", len(r["indices"]), round(r["ari"], 3))
+    gemini_scores = test_scores(filenames_test_gemini,
+                                unsave_dict("../../src/ngram_counting/ngram_dictionaries/gemini_dict_perc.pkl"),
+                                folder_test_gemini_name)
+
+    gpt_scores = test_scores(filenames_test_gpt4o,
+                                unsave_dict("../../src/ngram_counting/ngram_dictionaries/gpt_dict_perc.pkl"),
+                                folder_test_gpt4o_name)
+
+    '''
+
+    claude_list = {
+        "./data/raw/intel_peer_review/calibration/claude/ICLR2021.calibration.claude-sonnet-3.5v2.csv",
+        "./data/raw/intel_peer_review/calibration/claude/ICLR2022.calibration.claude-sonnet-3.5v2.csv",
+        "./data/raw/intel_peer_review/calibration/claude/NeurIPS2021.calibration.claude-sonnet-3.5v2.csv",
+        "./data/raw/intel_peer_review/calibration/claude/NeurIPS2022.calibration.claude-sonnet-3.5v2.csv"
+    }
+
+    gemini_list = {
+        "./data/raw/intel_peer_review/calibration/gemini/ICLR2021.calibration.gemini-1.5-pro-002.csv",
+        "./data/raw/intel_peer_review/calibration/gemini/ICLR2022.calibration.gemini-1.5-pro-002.csv",
+        "./data/raw/intel_peer_review/calibration/gemini/NeurIPS2021.calibration.gemini-1.5-pro-002.csv",
+        "./data/raw/intel_peer_review/calibration/gemini/NeurIPS2022.calibration.gemini-1.5-pro-002.csv"
+    }
+
+    gpt_list = {
+        "./data/raw/intel_peer_review/calibration/gpt4o/ICLR2021.calibration.gpt-4o.csv",
+        "./data/raw/intel_peer_review/calibration/gpt4o/ICLR2022.calibration.gpt-4o.csv",
+        "./data/raw/intel_peer_review/calibration/gpt4o/NeurIPS2021.calibration.gpt-4o.csv",
+        "./data/raw/intel_peer_review/calibration/gpt4o/NeurIPS2022.calibration.gpt-4o.csv"
+    }
+
+    folder_test_claude_name = "../../data/raw/intel_peer_review/test/claude/"
+    folder_test_claude = Path("../../data/raw/intel_peer_review/test/claude")
+    filenames_test_claude = [file.name for file in folder_test_claude.iterdir()]
+
+    folder_test_gemini_name = "../../data/raw/intel_peer_review/test/gemini/"
+    folder_test_gemini = Path("../../data/raw/intel_peer_review/test/gemini")
+    filenames_test_gemini = [file.name for file in folder_test_gemini.iterdir()]
+
+    folder_test_gpt4o_name = "../../data/raw/intel_peer_review/test/gpt4o/"
+    folder_test_gpt4o = Path("../../data/raw/intel_peer_review/test/gpt4o")
+    filenames_test_gpt4o = [file.name for file in folder_test_gpt4o.iterdir()]
+
+    claude_scores = test_scores_list_length(ai_texts, unsave_dict("../../src/ngram_counting/ngram_dictionaries/claude_dict_perc.pkl"))
+    gemini_scores = test_scores_list_length(ai_texts, unsave_dict("../../src/ngram_counting/ngram_dictionaries/gemini_dict_perc.pkl"))
+    gpt_scores = test_scores_list_length(ai_texts, unsave_dict("../../src/ngram_counting/ngram_dictionaries/gpt_dict_perc.pkl"))
+
+    plot_scores_length(claude_scores, "Plot_scores_N1_Claude_ai_vs_length", "Claude dict on ai text")
+    plot_scores_length(gemini_scores, "Plot_scores_N1_Gemini_ai_vs_length", "Gemini dict on ai text")
+    plot_scores_length(gpt_scores, "Plot_scores_N1_Gpt_ai_vs_length", "Gpt dict on ai text")
+
+    texts = list(human_texts) + list(ai_texts)
+    labels = [0] * len(human_texts) + [1] * len(ai_texts)
+
+    results = cluster_by_length(texts, true_labels=labels)
+    for length, r in results.items():
+        print(length or "full", len(r["indices"]), round(r["ari"], 3))
