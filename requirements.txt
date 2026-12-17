@@ -4,3 +4,4 @@ notebook
 networkx
 pypdf
 datasets
+scikit-learn

@@ -8,6 +8,8 @@ import re
 from pathlib import Path
 import matplotlib.pyplot as plt
 
+from text_clustering import cluster_by_length
+
 N_COUNT = 1
 
 
@@ -283,3 +285,10 @@ gpt_scores = test_scores_list_length(ai_texts, unsave_dict("../../src/ngram_coun
 plot_scores_length(claude_scores, "Plot_scores_N1_Claude_ai_vs_length", "Claude dict on ai text")
 plot_scores_length(gemini_scores, "Plot_scores_N1_Gemini_ai_vs_length", "Gemini dict on ai text")
 plot_scores_length(gpt_scores, "Plot_scores_N1_Gpt_ai_vs_length", "Gpt dict on ai text")
+
+texts = list(human_texts) + list(ai_texts)
+labels = [0] * len(human_texts) + [1] * len(ai_texts)
+
+results = cluster_by_length(texts, true_labels=labels)
+for length, r in results.items():
+    print(length or "full", len(r["indices"]), round(r["ari"], 3))
