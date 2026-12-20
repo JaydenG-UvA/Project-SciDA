@@ -99,8 +99,8 @@ def scorer_ngram_counting(by_source):
     dictionaries where each row already sums to 1.
 
     Mirrors that file's `check_percent` and `score_text` rather than importing them,
-    because the module runs its whole pipeline at import time (no __main__ guard) using
-    paths relative to its own directory, so importing it here would execute and fail."""
+    because importing that module needs the `datasets` package, which this script
+    does not use otherwise."""
     import pickle
     import re
 

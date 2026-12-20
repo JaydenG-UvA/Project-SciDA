@@ -87,7 +87,7 @@ The numbers for questions 1 and 3 and for the conferences come from `notebooks/d
 
 **Markov generators (question 2).** `src/markov/markov.py` generates text with word-level Markov generators of order 1 to 4, trained on human reviews. `src/markov/markov_detection.py` scores that text with the same bigram detector and threshold, and reports the detection rate per order with a bootstrap interval and a permutation test. In the default setup (`--setup heldout`) the generators are trained on human reviews that neither the model nor the threshold has seen. The first design (`--setup same-text`), where generator and detector read the same reviews, is kept for comparison. `src/markov/sample_size.py` works out how many generated texts the test needs. `src/markov/length_sweep.py` belongs to the first design and is no longer part of the results. `notebooks/markov_detection.ipynb` walks through the first design.
 
-**N-gram counting score.** `src/ngram_counting/ngram_count.py` is a second score that was built separately. It counts which word follows which in the calibration files of each LLM, turns the counts into probabilities, and scores a text by the average probability of each next word. The count tables are saved in `src/ngram_counting/ngram_dictionaries/`. The score is tried on 500 human and 500 AI texts from the Academic-Text-arxiv-gpt-gemini dataset, and the plots are in `src/ngram_counting/results/`.
+**N-gram counting score.** `src/ngram_counting/ngram_count.py` is a second score that was built separately. It counts which word follows which in the calibration files of each LLM, turns the counts into probabilities, and scores a text by the average probability of each next word. The tables with the probabilities are saved in `src/ngram_counting/ngram_dictionaries/`. The score is tried on 500 human and 500 AI texts from the Academic-Text-arxiv-gpt-gemini dataset, and the plots are in `src/ngram_counting/results/`.
 
 **Comparing the two scores.** `src/comparison/compare_scorers.py` runs the bigram score and the n-gram counting score on the same reviews and on Markov text, and plots them side by side.
 
@@ -118,14 +118,13 @@ Other data in the repository:
 | `src/text_lengths.py`               | Splits text into words and cuts reviews to a fixed number of words.                     |
 | `src/markov/`                       | Markov text generator and the detection of its text. See `src/markov/README.md`.        |
 | `src/markov/results/`               | Logs of the Markov runs.                                                                |
-| `src/ngram_counting/`               | The n-gram counting score, its saved count tables and its plots.                        |
+| `src/ngram_counting/`               | The n-gram counting score, its saved word tables and its plots.                         |
 | `src/comparison/`                   | Runs the two scores side by side on the same texts.                                     |
 | `src/pdf_to_txt.py`                 | Extracts the text of a PDF into a text file.                                            |
 | `src/test_*.py`                     | Checks for the modules in `src/`. The Markov checks are in `src/markov/test_markov.py`. |
 | `notebooks/bigram_score.ipynb`      | How the score behaves, and the choices made for the detector.                           |
 | `notebooks/detection_results.ipynb` | Detection rates per length and per LLM (questions 1 and 3).                             |
 | `notebooks/markov_detection.ipynb`  | Detection of Markov text, first design (question 2).                                    |
-| `notebooks/detection.ipynb`         | First notes for the n-gram counting score.                                              |
 | `figures/`                          | Figures used in the presentation.                                                       |
 | `presentation/`                     | Slides.                                                                                 |
 

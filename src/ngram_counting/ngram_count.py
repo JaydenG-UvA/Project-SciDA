@@ -1,5 +1,12 @@
 '''
+Second score: the average probability of each next word.
 
+The functions below build the word tables and score a text with them.
+Running this file scores 500 AI texts of the Academic-Text dataset with
+the saved tables and plots the scores against the text length. It uses
+paths relative to this folder, so run it from here:
+
+    python ngram_count.py
 '''
 
 import pickle
@@ -9,17 +16,6 @@ from pathlib import Path
 import matplotlib.pyplot as plt
 
 N_COUNT = 1
-
-
-ds = load_dataset("SES-Lab-OTH/Academic-Text-arxiv-gpt-gemini")
-
-ds_human = ds["train"].filter(lambda x: x["label"] == 0)
-
-human_texts = ds_human.select(range(500))["text"]
-
-ds_ai = ds["train"].filter(lambda x: x["label"] == 1)
-
-ai_texts = ds_ai.select(range(500))["text"]
 
 
 claude_list = {
@@ -42,18 +38,6 @@ gpt_list = {
     "./data/raw/intel_peer_review/calibration/gpt4o/NeurIPS2021.calibration.gpt-4o.csv",
     "./data/raw/intel_peer_review/calibration/gpt4o/NeurIPS2022.calibration.gpt-4o.csv"
 }
-
-folder_test_claude_name = "../../data/raw/intel_peer_review/test/claude/"
-folder_test_claude = Path("../../data/raw/intel_peer_review/test/claude")
-filenames_test_claude = [file.name for file in folder_test_claude.iterdir()]
-
-folder_test_gemini_name = "../../data/raw/intel_peer_review/test/gemini/"
-folder_test_gemini = Path("../../data/raw/intel_peer_review/test/gemini")
-filenames_test_gemini = [file.name for file in folder_test_gemini.iterdir()]
-
-folder_test_gpt4o_name = "../../data/raw/intel_peer_review/test/gpt4o/"
-folder_test_gpt4o = Path("../../data/raw/intel_peer_review/test/gpt4o")
-filenames_test_gpt4o = [file.name for file in folder_test_gpt4o.iterdir()]
 
 
 '''
@@ -262,24 +246,47 @@ def plot_scores_length(scores, save, model):
     plt.close()
 
 
-'''
-claude_scores = test_scores(filenames_test_claude,
-                            unsave_dict("../../src/ngram_counting/ngram_dictionaries/claude_dict_perc.pkl"),
-                            folder_test_claude_name)
+if __name__ == "__main__":
+    ds = load_dataset("SES-Lab-OTH/Academic-Text-arxiv-gpt-gemini")
 
-gemini_scores = test_scores(filenames_test_gemini,
-                            unsave_dict("../../src/ngram_counting/ngram_dictionaries/gemini_dict_perc.pkl"),
-                            folder_test_gemini_name)
+    ds_human = ds["train"].filter(lambda x: x["label"] == 0)
 
-gpt_scores = test_scores(filenames_test_gpt4o,
-                            unsave_dict("../../src/ngram_counting/ngram_dictionaries/gpt_dict_perc.pkl"),
-                            folder_test_gpt4o_name)
-'''
+    human_texts = ds_human.select(range(500))["text"]
 
-claude_scores = test_scores_list_length(ai_texts, unsave_dict("../../src/ngram_counting/ngram_dictionaries/claude_dict_perc.pkl"))
-gemini_scores = test_scores_list_length(ai_texts, unsave_dict("../../src/ngram_counting/ngram_dictionaries/gemini_dict_perc.pkl"))
-gpt_scores = test_scores_list_length(ai_texts, unsave_dict("../../src/ngram_counting/ngram_dictionaries/gpt_dict_perc.pkl"))
+    ds_ai = ds["train"].filter(lambda x: x["label"] == 1)
 
-plot_scores_length(claude_scores, "Plot_scores_N1_Claude_ai_vs_length", "Claude dict on ai text")
-plot_scores_length(gemini_scores, "Plot_scores_N1_Gemini_ai_vs_length", "Gemini dict on ai text")
-plot_scores_length(gpt_scores, "Plot_scores_N1_Gpt_ai_vs_length", "Gpt dict on ai text")
+    ai_texts = ds_ai.select(range(500))["text"]
+
+    folder_test_claude_name = "../../data/raw/intel_peer_review/test/claude/"
+    folder_test_claude = Path("../../data/raw/intel_peer_review/test/claude")
+    filenames_test_claude = [file.name for file in folder_test_claude.iterdir()]
+
+    folder_test_gemini_name = "../../data/raw/intel_peer_review/test/gemini/"
+    folder_test_gemini = Path("../../data/raw/intel_peer_review/test/gemini")
+    filenames_test_gemini = [file.name for file in folder_test_gemini.iterdir()]
+
+    folder_test_gpt4o_name = "../../data/raw/intel_peer_review/test/gpt4o/"
+    folder_test_gpt4o = Path("../../data/raw/intel_peer_review/test/gpt4o")
+    filenames_test_gpt4o = [file.name for file in folder_test_gpt4o.iterdir()]
+
+    '''
+    claude_scores = test_scores(filenames_test_claude,
+                                unsave_dict("../../src/ngram_counting/ngram_dictionaries/claude_dict_perc.pkl"),
+                                folder_test_claude_name)
+
+    gemini_scores = test_scores(filenames_test_gemini,
+                                unsave_dict("../../src/ngram_counting/ngram_dictionaries/gemini_dict_perc.pkl"),
+                                folder_test_gemini_name)
+
+    gpt_scores = test_scores(filenames_test_gpt4o,
+                                unsave_dict("../../src/ngram_counting/ngram_dictionaries/gpt_dict_perc.pkl"),
+                                folder_test_gpt4o_name)
+    '''
+
+    claude_scores = test_scores_list_length(ai_texts, unsave_dict("../../src/ngram_counting/ngram_dictionaries/claude_dict_perc.pkl"))
+    gemini_scores = test_scores_list_length(ai_texts, unsave_dict("../../src/ngram_counting/ngram_dictionaries/gemini_dict_perc.pkl"))
+    gpt_scores = test_scores_list_length(ai_texts, unsave_dict("../../src/ngram_counting/ngram_dictionaries/gpt_dict_perc.pkl"))
+
+    plot_scores_length(claude_scores, "Plot_scores_N1_Claude_ai_vs_length", "Claude dict on ai text")
+    plot_scores_length(gemini_scores, "Plot_scores_N1_Gemini_ai_vs_length", "Gemini dict on ai text")
+    plot_scores_length(gpt_scores, "Plot_scores_N1_Gpt_ai_vs_length", "Gpt dict on ai text")
